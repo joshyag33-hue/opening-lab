@@ -4178,7 +4178,7 @@ class Board {
   constructor(el, { onMove, movable, premoveColor, onPremove } = {}) {
     this.el = el; el.classList.add('board'); this.onMove = onMove; this.movable = movable || (() => true);
     this.premoveColor = premoveColor || (() => null); this.onPremove = onPremove;
-    this.orientation = 'w'; this.fen = START; this.last = null; this.sel = null; this.dests = []; this.arrows = []; this.marks = []; this.premove = null; this.preSel = false;
+    this.orientation = 'w'; this.fen = START; this.last = null; this.sel = null; this.dests = []; this.arrows = []; this.base = []; this.marks = []; this.premove = null; this.preSel = false;
     this.sqEls = [];
     for (let i = 0; i < 64; i++) { const d = document.createElement('div'); d.className = 'sq'; el.append(d); this.sqEls.push(d); }
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); this.svg.setAttribute('viewBox', '0 0 8 8'); this.svg.classList.add('arrows'); el.append(this.svg);
@@ -4198,11 +4198,13 @@ class Board {
   set(fen, last = null, keepArrows = false, silent = false) {
     const prev = this.fen;
     if (!silent && last && prev !== fen && this.el.offsetParent !== null) Sound.forMove(prev, fen, last);
-    this.fen = fen; this.last = last; this.sel = null; this.dests = []; this.preSel = false; this.marks = []; this.badge = null; if (!keepArrows) this.arrows = []; this.render();
+    this.fen = fen; this.last = last; this.sel = null; this.dests = []; this.preSel = false; this.marks = []; this.badge = null; if (!keepArrows) { this.arrows = []; this.base = []; } this.render();
   }
   setOrientation(c) { if (this.orientation !== c) { this.orientation = c; this.render(); } }
   flip() { this.orientation = this.orientation === 'w' ? 'b' : 'w'; this.render(); }
   setArrows(a) { this.arrows = a || []; this.drawArrows(); }
+  // repertoire arrows: a separate layer the engine arrow never overwrites
+  setBase(a) { this.base = a || []; this.drawArrows(); }
   setMarks(m) { this.marks = m || []; this.render(); }
   setBadge(b) { this.badge = b || null; this.render(); }
   render() {
@@ -4234,7 +4236,9 @@ class Board {
     let s = '<defs>'; const cols = { g: '#15a046', b: '#2f7de1', r: '#d33', y: '#e0a800' };
     for (const [k, v] of Object.entries(cols)) s += `<marker id="ah-${k}-${this.el.id}" markerWidth="4" markerHeight="4" refX="2.2" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="${v}"/></marker>`;
     s += '</defs>';
-    for (const a of this.arrows) {
+    const same = (a, b) => a.from === b.from && a.to === b.to;
+    const list = [...this.base, ...this.arrows.filter(a => !(a.color === 'g' && this.base.some(b => same(a, b))))];
+    for (const a of list) {
       const [x1, y1] = ctr(a.from), [x2, y2] = ctr(a.to); const k = a.color || 'g';
       const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy); const ex = x2 - dx / L * .35, ey = y2 - dy / L * .35;
       s += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${cols[k]}" stroke-width="${a.w || .17}" stroke-linecap="round" opacity="${a.op || .8}" marker-end="url(#ah-${k}-${this.el.id})"/>`;
@@ -4613,12 +4617,16 @@ const Rep = {
     $('#rep-ana').onclick = () => { Ana.loadPath(pathTo(f.tree, this.nodeId)); switchView('ana'); };
     if ($('#rep-note')) $('#rep-note').oninput = e => { f.tree.nodes[this.nodeId].note = e.target.value; Store.saveSoon(); this._treeOnly(); };
     this.engine = new EnginePanel($('#rep-eng'), { onPick: u => this.play(u), evalEl: $('#rep-eval'), board: this.board });
+    this.engine.noArrow = () => true; // the board shows your file's moves instead of the engine's
     this.explorer = new ExplorerPanel($('#rep-ex'), { onPick: s => this.playSan(s) });
     this.board.setOrientation(f.color);
     this.refresh();
   },
   _treeOnly() { const f = this.file(); const pre = new Set(pathTo(f.tree, fileStart(f)).slice(1).map(n => n.id)); if (pre.size) pre.delete(fileStart(f)); renderTree(f.tree, this.nodeId, $('#rep-tree'), { onClick: id => { this.nodeId = id; this.refresh(); }, pre, mastery: Store.S.mastery !== false ? f.color : null }); },
-  refreshBoard() { const f = this.file(); if (!f) return; const n = f.tree.nodes[this.nodeId]; this.board.set(n.fen, n.uci ? { from: n.uci.slice(0, 2), to: n.uci.slice(2, 4) } : null); },
+  refreshBoard() { const f = this.file(); if (!f) return; const n = f.tree.nodes[this.nodeId]; this.board.set(n.fen, n.uci ? { from: n.uci.slice(0, 2), to: n.uci.slice(2, 4) } : null);
+    // arrows for the moves in this file: main move blue, alternatives yellow
+    this.board.setBase(n.children.map((c, i) => { const k = f.tree.nodes[c]; return { from: k.uci.slice(0, 2), to: k.uci.slice(2, 4), color: i ? 'y' : 'b', op: i ? .6 : .85 }; }));
+  },
   refresh() {
     const f = this.file(); if (!f) return; const t = f.tree; if (!t.nodes[this.nodeId]) this.nodeId = 'root';
     const n = t.nodes[this.nodeId];
@@ -5514,6 +5522,7 @@ const Ana = {
     if (this.practice) { this.practice = null; }
     const t = this.tree; const n = t.nodes[this.nodeId];
     this.board.set(n.fen, n.uci ? { from: n.uci.slice(0, 2), to: n.uci.slice(2, 4) } : null);
+    this.repArrow(n);
     renderTree(t, this.nodeId, $('#an-tree'), { onClick: id => { this.nodeId = id; this.refresh(); }, ann: this.ann });
     if (this.headers) { const H = this.headers; $('#an-head').innerHTML = `${esc(H.White || '?')}${H.WhiteElo ? ' (' + esc(H.WhiteElo) + ')' : ''} vs ${esc(H.Black || '?')}${H.BlackElo ? ' (' + esc(H.BlackElo) + ')' : ''}${H.Result && H.Result !== '*' ? ' · ' + esc(H.Result) : ''}${H.Date && !H.Date.includes('?') ? ' · ' + esc(H.Date) : ''}${H.Link ? ` · <a href="${esc(H.Link)}" target="_blank" rel="noopener">open game ↗</a>` : ''}`; }
     else $('#an-head').textContent = '';
@@ -5725,6 +5734,14 @@ const Ana = {
     else if (P.status === 'full') h = `<div class="fb best"><div class="t">📖 The whole game stayed inside your prep</div></div>`;
     el.innerHTML = h;
     $$('[data-pj]', el).forEach(b => b.onclick = () => { if (P.devId) { this.nodeId = P.devId; this.refresh(); } });
+  },
+  // blue arrow for the move your repertoire prefers here (main move of each matching file)
+  repArrow(n) {
+    if (this.practice) { this.board.setBase([]); return; }
+    const hits = (repIndex().get(fenKey(n.fen)) || []).filter(h => !this.myColor || h.file.color === this.myColor);
+    const seen = new Set(), out = [];
+    for (const h of hits) { const c = h.node.children[0]; const k = c && h.file.tree.nodes[c]; if (k && !seen.has(k.uci)) { seen.add(k.uci); out.push({ from: k.uci.slice(0, 2), to: k.uci.slice(2, 4), color: 'b', op: .85 }); } }
+    this.board.setBase(out);
   },
   prepArrow() {
     const P = this.prepInfo; if (!P || P.status !== 'dev' || !P.expectedUci) return;
