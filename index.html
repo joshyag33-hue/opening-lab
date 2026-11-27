@@ -126,6 +126,10 @@ main{padding:16px 20px}
 .rv-n.blunder{color:#fa412d}.rv-n.mistake,.rv-n.miss{color:#ffa459}.rv-n.inaccuracy{color:#f7c631}.rv-n.best{color:#81b64c}.rv-n.book{color:#c4a27c}
 .rv-graph{margin-top:10px}
 .tag.book{background:#a88865}.tag.miss{background:#ff7769}
+.tree .mv.leftprep{outline:2px solid #ffa459;outline-offset:-1px}.tree .mv.leftprep::before{content:'📖✗ ';font-size:11px}
+.tree .mv.oppleft{outline:2px dashed #f7c631;outline-offset:-1px}.tree .mv.oppleft::before{content:'📖 ';font-size:11px}
+.tree .mv.bookend::after{content:' 📖';font-size:10px;opacity:.8}
+tr.subrow td{font-size:12.5px;background:#1c2027}.tw{cursor:pointer;color:var(--muted);display:inline-block;width:14px}
 .mv.inaccuracy{color:var(--inacc)}.mv.mistake{color:var(--mist)}.mv.blunder{color:var(--blun)}
 .tree .mv.cur.inaccuracy,.tree .mv.cur.mistake,.tree .mv.cur.blunder{color:#0c1220}
 
@@ -5475,6 +5479,7 @@ const Ana = {
     v.innerHTML = boardBlock('ana') + `<div class="side">
       <div class="card"><h3>Analysis board <span class="sp"></span><button class="small" id="an-load">Load PGN / FEN</button><button class="small" id="an-clear">Clear</button></h3>
         <div id="an-head" class="small muted" style="margin-bottom:6px"></div>
+        <div id="an-prepbar" style="margin-bottom:8px"></div>
         <div id="an-coach" style="display:none;margin-bottom:8px"></div>
         <div class="tree" id="an-tree"></div>
         <div class="row" style="margin-top:8px"><button class="small primary" id="an-review">📊 Game Review</button><button class="small" id="an-prep">📖 Compare with my repertoire</button>
@@ -5487,13 +5492,13 @@ const Ana = {
     $('#ana-nav').innerHTML = `<button data-a="start">⏮</button><button data-a="back">◀</button><button data-a="fwd">▶</button><button data-a="end">⏭</button><button data-a="flip">⇅</button>`;
     $('#ana-nav').onclick = e => { const a = e.target.closest('button')?.dataset.a; if (a) this.nav(a); };
     $('#an-load').onclick = () => this.loadDialog();
-    $('#an-clear').onclick = () => { this.tree = newTree(); this.nodeId = 'root'; this.headers = null; this.myColor = null; this.ann = {}; this.rev = null; this.practice = null; $('#an-report').innerHTML = ''; this.refresh(); };
+    $('#an-clear').onclick = () => { this.tree = newTree(); this.nodeId = 'root'; this.headers = null; this.myColor = null; this.ann = {}; this.rev = null; this.practice = null; this.prepInfo = null; this.prepBanner(); $('#an-report').innerHTML = ''; this.refresh(); };
     $('#an-review').onclick = () => this.review();
     $('#an-prep').onclick = () => this.prep();
     $('#an-save').onclick = () => this.saveLine();
     $('#an-play').onclick = () => { Play.setupFrom(pathTo(this.tree, this.nodeId), this.myColor || stm(this.tree.nodes[this.nodeId].fen)); switchView('play'); };
     this.engine = new EnginePanel($('#an-eng'), { onPick: u => { const id = addChild(this.tree, this.nodeId, u); if (id) { this.nodeId = id; this.refresh(); } }, evalEl: $('#ana-eval'), board: this.board });
-    this.engine.noArrow = () => !!this.practice || !!(this.rev && this.rev.info.get(this.nodeId) && !['best', 'book'].includes(this.rev.info.get(this.nodeId).cls));
+    this.engine.noArrow = () => !!this.practice || (this.prepInfo?.status === 'dev' && (this.nodeId === this.prepInfo.devId || this.nodeId === this.prepInfo.beforeId)) || !!(this.rev && this.rev.info.get(this.nodeId) && !['best', 'book'].includes(this.rev.info.get(this.nodeId).cls));
     this.explorer = new ExplorerPanel($('#an-ex'), { onPick: s => { const id = addChild(this.tree, this.nodeId, s); if (id) { this.nodeId = id; this.refresh(); } } });
   },
   nav(a) {
@@ -5517,11 +5522,17 @@ const Ana = {
     const rb = repMovesAt(n.fen, null);
     if (this.explorer && Cur === 'ana') this.explorer.show(n.fen, new Set(rb.moves.map(m => m.san)));
     this.coachCard(); this.drawGraph();
+    // mark where the game left your prep in the move list, and show your file's move as a blue arrow
+    const P = this.prepInfo;
+    if (P?.devId) { const sp = $(`#an-tree .mv[data-id="${P.devId}"]`); if (sp) { sp.classList.add(P.status === 'dev' ? 'leftprep' : 'oppleft'); sp.title = P.status === 'dev' ? `You left your prep here — your file plays ${P.expected.join(' / ')}` : 'Your opponent left your prep here'; } }
+    if (P?.beforeId && P.status !== 'full') { const sp = $(`#an-tree .mv[data-id="${P.beforeId}"]`); if (sp) sp.classList.add('bookend'); }
+    this.prepArrow();
   },
   loadMoves(startFen, ucis, headers, myColor) {
     this.tree = newTree(startFen); let id = 'root';
     for (const u of ucis) { const nid = addChild(this.tree, id, u); if (!nid) break; id = nid; }
     this.headers = headers; this.myColor = myColor; this.ann = {}; this.rev = null; this.practice = null; this.nodeId = 'root'; $('#an-report') && ($('#an-report').innerHTML = '');
+    this.computePrep(); this.prepBanner();
     if (myColor) this.board.setOrientation(myColor);
     if (Cur === 'ana') this.refresh();
   },
@@ -5690,9 +5701,41 @@ const Ana = {
     if (ok) { if (P.first) P.ok++; Sound.play('ok'); res.innerHTML = `<span class="big-ok">✓ ${esc(m.san)} — ${m.uci === c.inf.best ? 'the best move!' : 'good enough, close to best (' + esc(c.inf.bestSan) + ')'}</span>`; setTimeout(() => { P.i++; this.nextPuzzle(); }, 1300); }
     else { P.first = false; Sound.play('bad'); res.innerHTML = `<span class="big-bad">✗ ${esc(m.san)} isn't better — try again</span>`; setTimeout(() => this.board.set(c.fen, null, false, true), 700); }
   },
+  // find where the game left your files and remember it for the banner, the move list and the board arrow
+  computePrep() {
+    this.prepInfo = null; const ml = this.mainline(); if (ml.length < 2 || ml[0].fen !== START) return;
+    const colors = this.myColor ? [this.myColor] : ['w', 'b'];
+    for (const c of colors) {
+      const r = prepCheck(ml.map(n => n.fen), ml.slice(1).map(n => n.uci), c, ml.slice(1).map(n => n.san));
+      if (r.status === 'nofile') continue;
+      const devNode = r.ply != null && r.ply < ml.length - 1 ? ml[r.ply + 1] : null;
+      this.prepInfo = { ...r, color: c, devId: devNode?.id || null, beforeId: ml[r.ply]?.id || null, moves: Math.floor(((r.ply || 0) + 1) / 2) };
+      if (r.status === 'dev' || this.myColor) break;
+    }
+  },
+  prepBanner() {
+    const el = $('#an-prepbar'); if (!el) return; const P = this.prepInfo;
+    if (!P) { el.innerHTML = ''; return; }
+    const before = P.beforeId ? this.tree.nodes[P.beforeId] : null; const num = before ? fullmove(before.fen) + (stm(before.fen) === 'w' ? '.' : '…') : '';
+    const cnt = `${P.moves} move${P.moves === 1 ? '' : 's'}`;
+    let h = '';
+    if (P.status === 'dev') h = `<div class="fb mistake"><div class="t">📖 You left your prep at ${num} ${esc(P.played)}</div><div class="small">You followed your file for ${cnt}. Your file "${esc(P.file)}" plays <b>${P.expected.map(esc).join(' / ')}</b> here (blue arrow). <button class="small" data-pj="dev">Show me</button></div></div>`;
+    else if (P.status === 'opp') h = `<div class="fb inaccuracy"><div class="t">📖 Your opponent left your prep at ${num} ${esc(P.played)}</div><div class="small">You followed your file for ${cnt}. You had prepared <b>${P.expected.map(esc).join(' / ')}</b>. <button class="small" data-pj="dev">Show me</button></div></div>`;
+    else if (P.status === 'end') h = `<div class="fb good"><div class="t">📖 You followed your prep to the end of the line (${cnt})</div><div class="small">${P.body}</div></div>`;
+    else if (P.status === 'full') h = `<div class="fb best"><div class="t">📖 The whole game stayed inside your prep</div></div>`;
+    el.innerHTML = h;
+    $$('[data-pj]', el).forEach(b => b.onclick = () => { if (P.devId) { this.nodeId = P.devId; this.refresh(); } });
+  },
+  prepArrow() {
+    const P = this.prepInfo; if (!P || P.status !== 'dev' || !P.expectedUci) return;
+    if (this.nodeId !== P.devId && this.nodeId !== P.beforeId) return;
+    const extra = P.expectedUci.map(u => ({ from: u.slice(0, 2), to: u.slice(2, 4), color: 'b', w: .2, op: .9 }));
+    this.board.setArrows([...(this.board.arrows || []).filter(a => a.color !== 'b'), ...extra]);
+  },
   prep() {
     const ml = this.mainline(); const my = this.myColor;
     if (ml.length < 2) { toast('Load a game first'); return; }
+    this.computePrep(); this.prepBanner(); this.refresh();
     const colors = my ? [my] : ['w', 'b'];
     let h = '';
     for (const c of colors) {
@@ -5724,11 +5767,11 @@ function prepCheck(fens, ucis, color, sans) {
       if (i === 0) return { status: 'nofile', cls: 'info', title: 'Not covered by your files', body: 'The game\'s starting position isn\'t in any file.', ply: 0 };
       return { status: 'end', cls: 'info', title: 'Out of book', body: `Left your files at ${mvNum}`, ply: i };
     }
-    if (!rb.moves.length) return { status: 'end', cls: 'good', title: `Followed your prep to the end of the line (${i} plies)`, body: `Your file stops at ${mvNum} — consider extending it with what you played: <b>${esc(played)}</b>.`, ply: i };
+    if (!rb.moves.length) return { status: 'end', cls: 'good', title: `Followed your prep to the end of the line (${Math.floor((i + 1) / 2)} move${Math.floor((i + 1) / 2) === 1 ? '' : 's'})`, body: `Your file stops at ${mvNum} — consider extending it with what you played: <b>${esc(played)}</b>.`, ply: i };
     const ok = rb.moves.find(m => m.uci === ucis[i]);
     if (ok) continue;
-    if (stm(fen) === color) return { status: 'dev', hits: rb.moves.map(m => ({ fileId: m.file.id, nodeId: m.node.id })), fen, cls: 'mistake', title: `You deviated at ${mvNum} ${esc(played)}`, body: `Your file "${esc(rb.moves[0].file.name)}" plays <b>${rb.moves.map(m => esc(m.san)).join(' / ')}</b>.` + (rb.moves[0].node.note ? `<div class="note-view">${esc(rb.moves[0].node.note)}</div>` : ''), ply: i, played, expected: rb.moves.map(m => m.san) };
-    return { status: 'opp', cls: 'inaccuracy', title: `Opponent left your prep at ${mvNum} ${esc(played)}`, body: `You've prepared ${rb.moves.map(m => esc(m.san)).join(', ')} here. Consider adding ${esc(played)} to your file.`, ply: i, played, expected: rb.moves.map(m => m.san) };
+    if (stm(fen) === color) return { status: 'dev', hits: rb.moves.map(m => ({ fileId: m.file.id, nodeId: m.node.id })), fen, cls: 'mistake', title: `You deviated at ${mvNum} ${esc(played)}`, body: `Your file "${esc(rb.moves[0].file.name)}" plays <b>${rb.moves.map(m => esc(m.san)).join(' / ')}</b>.` + (rb.moves[0].node.note ? `<div class="note-view">${esc(rb.moves[0].node.note)}</div>` : ''), ply: i, played, expected: rb.moves.map(m => m.san), expectedUci: rb.moves.map(m => m.uci), file: rb.moves[0].file.name };
+    return { status: 'opp', cls: 'inaccuracy', title: `Opponent left your prep at ${mvNum} ${esc(played)}`, body: `You've prepared ${rb.moves.map(m => esc(m.san)).join(', ')} here. Consider adding ${esc(played)} to your file.`, ply: i, played, expected: rb.moves.map(m => m.san), expectedUci: rb.moves.map(m => m.uci), file: rb.moves[0].file.name };
   }
   return { status: 'full', cls: 'best', title: 'Whole game stayed inside your prep', body: '', ply: ucis.length };
 }
@@ -5829,22 +5872,31 @@ const Games = {
     const tc = $('#gm-tc').value;
     let games = Store.data.games.filter(g => !tc || g.tc === tc);
     // stats
+    // one row per opening family (e.g. "Sicilian Defense: Accelerated Dragon"); ▸ opens its variations
     const groups = new Map();
-    for (const g of games) { const k = g.my + '|' + g.opening; if (!groups.has(k)) groups.set(k, { my: g.my, name: g.opening, n: 0, W: 0, D: 0, L: 0 }); const x = groups.get(k); x.n++; x[g.res]++; }
+    for (const g of games) {
+      const fam = openingFamily(g.opening).fam; const k = g.my + '|' + fam;
+      if (!groups.has(k)) groups.set(k, { my: g.my, name: fam, n: 0, W: 0, D: 0, L: 0, vars: new Map() }); const x = groups.get(k); x.n++; x[g.res]++;
+      const v = x.vars.get(g.opening) || { name: g.opening, n: 0, W: 0, D: 0, L: 0 }; v.n++; v[g.res]++; x.vars.set(g.opening, v);
+    }
     const gs = [...groups.values()].sort((a, b) => b.n - a.n);
+    this.open ||= new Set();
     if (!games.length) $('#gm-stats').innerHTML = 'No games loaded yet.';
     else {
       let h = '<div style="max-height:300px;overflow:auto"><table><tr><th>As</th><th>Opening</th><th>Games</th><th>W / D / L</th><th>Score</th></tr>';
+      const row = (x, k, sub, nvars) => { const sc = Math.round((x.W + x.D / 2) / x.n * 100);
+        return `<tr class="click ${sub ? 'subrow' : ''}" data-k="${esc(k)}"><td>${sub ? '' : `<span class="pill ${x.my}">${x.my === 'w' ? 'W' : 'B'}</span>`}</td><td>${sub ? '<span class="muted">↳ </span>' + esc(x.name) : `${nvars > 1 ? `<span class="tw" data-tw="${esc(k)}">${this.open.has(k) ? '▾' : '▸'}</span> ` : ''}<b>${esc(x.name)}</b>${nvars > 1 ? ` <span class="muted small">${nvars} variations</span>` : ''}`}</td><td>${x.n}</td>
+          <td><div class="wdb" style="max-width:180px"><div class="w" style="width:${x.W / x.n * 100}%;background:var(--good)">${x.W}</div><div class="d" style="width:${x.D / x.n * 100}%">${x.D || ''}</div><div class="b" style="width:${x.L / x.n * 100}%;background:var(--blun);color:#111">${x.L || ''}</div></div></td><td style="color:${sc >= 55 ? 'var(--good)' : sc < 45 ? 'var(--blun)' : 'inherit'}">${sc}%</td></tr>`; };
       for (const x of gs.slice(0, 60)) {
-        const sc = Math.round((x.W + x.D / 2) / x.n * 100);
-        h += `<tr class="click" data-k="${esc(x.my + '|' + x.name)}"><td><span class="pill ${x.my}">${x.my === 'w' ? 'W' : 'B'}</span></td><td>${esc(x.name)}</td><td>${x.n}</td>
-          <td><div class="wdb" style="max-width:180px"><div class="w" style="width:${x.W / x.n * 100}%;background:var(--good)">${x.W}</div><div class="d" style="width:${x.D / x.n * 100}%">${x.D || ''}</div><div class="b" style="width:${x.L / x.n * 100}%;background:var(--blun);color:#111">${x.L || ''}</div></div></td><td style="color:${sc >= 55 ? 'var(--good)' : sc < 45 ? 'var(--blun)' : 'inherit'}">${sc}%</td></tr>`;
+        const k = 'F|' + x.my + '|' + x.name; h += row(x, k, false, x.vars.size);
+        if (this.open.has(k)) for (const v of [...x.vars.values()].sort((a, b) => b.n - a.n)) h += row({ ...v, my: x.my }, 'V|' + x.my + '|' + v.name, true);
       }
       $('#gm-stats').innerHTML = h + '</table></div>';
+      $$('#gm-stats [data-tw]').forEach(t => t.onclick = e => { e.stopPropagation(); const k = t.dataset.tw; this.open.has(k) ? this.open.delete(k) : this.open.add(k); this.render(); });
       $$('#gm-stats tr.click').forEach(tr => tr.onclick = () => { this.filter = tr.dataset.k; this.render(); });
     }
     const wl = games.length ? weakSpots(games, 10) : []; if (games.length) { $('#gm-weakt').innerHTML = weakHtml(wl, false); wireWeak($('#gm-weakt'), wl); }
-    if (this.filter) games = games.filter(g => g.my + '|' + g.opening === this.filter);
+    if (this.filter) { const [t, my, ...rest] = this.filter.split('|'); const nm = rest.join('|'); games = games.filter(g => g.my === my && (t === 'F' ? openingFamily(g.opening).fam === nm : g.opening === nm)); }
     $('#gm-clr').style.display = this.filter ? '' : 'none';
     const list = $('#gm-list');
     if (!games.length) { list.innerHTML = '<div class="small muted">Nothing here yet.</div>'; return; }
@@ -5854,7 +5906,7 @@ const Games = {
       const p = this.prepOf(g); const opp = g.my === 'w' ? `${g.black} (${g.br || '?'})` : `${g.white} (${g.wr || '?'})`;
       const pc = { full: 'var(--good)', end: 'var(--ok)', dev: 'var(--mist)', opp: 'var(--inacc)', nofile: 'var(--muted)' }[p.status] || 'var(--muted)';
       h += `<tr><td class="small">${g.end ? new Date(g.end).toLocaleDateString() : ''}</td><td><span class="pill ${g.my}">${g.my === 'w' ? 'W' : 'B'}</span> ${esc(opp)}</td>
-        <td style="font-weight:700;color:${g.res === 'W' ? 'var(--good)' : g.res === 'L' ? 'var(--blun)' : 'var(--muted)'}">${g.res}</td><td class="small">${esc(g.opening)}</td>
+        <td style="font-weight:700;color:${g.res === 'W' ? 'var(--good)' : g.res === 'L' ? 'var(--blun)' : 'var(--muted)'}">${g.res}</td><td class="small" title="${esc(g.opening)}">${esc(openingFamily(g.opening).fam)}</td>
         <td class="small" style="color:${pc}">${p.title}</td>
         <td style="white-space:nowrap"><button class="small" data-open="${esc(g.id)}">Open</button> <button class="small primary" data-rev="${esc(g.id)}">📊 Game Review</button></td></tr>`;
     }
@@ -5872,6 +5924,18 @@ const Games = {
   },
   onShow() { this.render(); }, onHide() { },
 };
+// umbrella name for grouping: "Sicilian Defense: Accelerated Dragon" for every Accelerated Dragon line
+function openingFamily(name) {
+  const fix = w => ({ Kings: "King's", Queens: "Queen's", Bishops: "Bishop's", Petrovs: "Petrov's", Alekhines: "Alekhine's", Birds: "Bird's", Owens: "Owen's", Larsens: "Larsen's" }[w] || w);
+  const words = (name || '').split(' ').filter(Boolean).map(fix);
+  if (!words.length || /^ECO$|^Unknown$/.test(words[0])) return { fam: name || 'Unknown opening', base: name || 'Unknown opening', sub: '' };
+  let b = words.findIndex(w => /^(Defense|Opening|Game|Gambit|Countergambit|System|Attack)$/.test(w));
+  if (b < 0) b = Math.min(2, words.length - 1);
+  if (/^(Declined|Accepted|Refused)$/.test(words[b + 1] || '')) b++;
+  const base = words.slice(0, b + 1).join(' ');
+  const sub = []; for (const w of words.slice(b + 1)) { if (/^(Variation|Line|Defense|Opening|Game|Gambit|Countergambit|System|Attack|Formation|Setup|Main|with|Deferred)$/.test(w) || /\d/.test(w) || sub.length >= 2) break; sub.push(w); }
+  return { fam: base + (sub.length ? ': ' + sub.join(' ') : ''), base, sub: sub.join(' ') };
+}
 function openingName(ecoUrl, pgn) {
   let slug = (ecoUrl.split('/openings/')[1] || '').split('?')[0];
   if (!slug) { const eco = (pgn.match(/\[ECO "([^"]*)"/) || [])[1]; return eco ? 'ECO ' + eco : 'Unknown opening'; }
