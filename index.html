@@ -242,6 +242,23 @@ details summary{cursor:pointer;color:var(--muted)}
 }
 /* touch screens: bigger targets, no hover-only affordances */
 @media (hover:none){ .tree .mv{padding:3px 6px} .eline{padding:6px 0} tr.click td{padding:7px 6px} }
+#dr-pick summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;padding:2px 0}
+#dr-pick summary::-webkit-details-marker{display:none}
+#dr-pick .dr-tog::after{content:'▾ hide';margin-left:auto}#dr-pick:not([open]) .dr-tog::after{content:'▸ change'}
+#dr-pick summary .dr-tog{margin-left:auto}
+.dr-opts{max-height:330px;overflow-y:auto;margin-top:8px;padding-right:4px}
+.dr-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.dr-gl{margin:10px 0 5px;text-transform:uppercase;letter-spacing:.6px;font-size:11px}
+.dr-opt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:8px 9px;border-radius:9px;background:var(--panel2);min-height:72px;min-width:0;transition:border-color .12s,background .12s}
+.dr-opt:hover{border-color:#4a5468}
+.dr-opt.on{border-color:var(--accent);background:#25324a;box-shadow:0 0 0 1px var(--accent) inset}
+.dr-opt.fw{border-left:3px solid #e6e6e6}.dr-opt.fb{border-left:3px solid #0b0d10}
+.dr-ic{font-size:16px;line-height:1}
+.dr-t{font-weight:600;font-size:13px;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dr-d{font-size:11px;color:var(--muted)}
+.dr-opt .seg{width:100%;margin-top:auto;height:4px}
+.dr-from{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+@media (max-width:420px){.dr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -4805,7 +4822,7 @@ const Drill = {
     const v = $('#v-drill');
     v.innerHTML = boardBlock('drill') + `<div class="side">
       <div class="card"><h3>Drill <span class="sp"></span><span id="dr-streak" class="small" style="text-transform:none;letter-spacing:0"></span></h3>
-        <div class="row"><select id="dr-file" style="flex:1"></select></div>
+        <details id="dr-pick" open><summary><span class="small muted">Drilling:</span> <b id="dr-cur"></b><span class="dr-tog small muted"></span></summary><div id="dr-opts" class="dr-opts"></div></details>
         <div class="row" style="margin-top:8px">
           <label class="small"><input type="radio" name="drm" value="learn" checked> Learn <span class="muted">(shows the move)</span></label>
           <label class="small"><input type="radio" name="drm" value="test"> Test</label>
@@ -4822,7 +4839,7 @@ const Drill = {
           <label class="small" style="margin-left:auto"><input type="checkbox" id="dr-ev" ${Store.S.drillEval !== false ? 'checked' : ''}> Eval bar</label></div>
         <div style="margin-top:10px"><div id="dr-prog"></div><div class="small muted" id="dr-progt" style="margin-top:4px"></div></div>
       </div>
-      <div class="card"><div class="status" id="dr-status">Pick what to drill and press Start.</div><div class="prog" id="dr-tbar" style="margin-top:8px;display:none"><div style="background:var(--inacc)"></div></div><div id="dr-msg" class="small muted" style="margin-top:4px"></div><div id="dr-note"></div></div>
+      <div class="card"><div id="dr-from" class="dr-from" style="display:none"></div><div class="status" id="dr-status">Pick what to drill and press Start.</div><div class="prog" id="dr-tbar" style="margin-top:8px;display:none"><div style="background:var(--inacc)"></div></div><div id="dr-msg" class="small muted" style="margin-top:4px"></div><div id="dr-note"></div></div>
       <div class="card small muted">How it works: the app plays your opponent's moves from your files; you play yours. Moves you get right come back less often (spaced repetition); misses come back right away. Any move in your file counts as correct. <b>📅 Daily review</b> collects everything due today from all your files — do it daily to keep your 🔥 streak. Lines marked "Must know" in Repertoire come up 3× as often, "Rare" ones less.</div>
     </div>`;
     this.board = new Board($('#drill-board'), { onMove: u => this.onUser(u), movable: () => this.active && !this.waiting && this.view == null });
@@ -4842,7 +4859,7 @@ const Drill = {
       $('#dr-msg').innerHTML = this.hl >= 2 ? `Your file plays <b>${esc(exp.san)}</b>.` : `Hint: it's a <b>${pieceOf(exp.san)}</b> move (highlighted). Press Hint again to see the move.`;
     };
     $('#dr-skip').onclick = () => { if (this.active) { (this.done ||= new Set()).add(this.f.id + ':' + this.line[this.line.length - 1]); this.completed = false; this.nextLine(); } };
-    $('#dr-file').onchange = e => { this.sel = e.target.value; this.stop(); this.f = null; this.renderProg(); const f = this.file(); this.board.setOrientation(f?.color || 'w'); this.board.set(START); $('#dr-status').textContent = 'Press Start.'; $('#dr-msg').textContent = ''; };
+    $('#dr-opts').onclick = e => { const b = e.target.closest('[data-sel]'); if (!b) return; this.sel = b.dataset.sel; this.stop(); this.f = null; this.showFrom(); this.renderPick(); this.renderProg(); const f = this.file(); this.board.setOrientation(f?.color || 'w'); this.board.set(START); $('#dr-status').textContent = 'Press Start.'; $('#dr-msg').textContent = ''; };
     $$('input[name=drm]').forEach(r => r.onchange = () => { this.mode = r.value; });
     $$('input[name=dro]').forEach(r => r.onchange = () => { this.order = r.value; });
     $('#dr-timer').onchange = e => { this.timer = +e.target.value; };
@@ -4872,24 +4889,39 @@ const Drill = {
   startDaily() { this.sel = 'daily'; this.stop(); this.f = null; switchView('drill'); this.start(); },
   stop() { this.active = false; this.clearTimer(); },
   onShow() {
-    const sel = $('#dr-file'); const F = Store.data.files;
-    if (!F.length) { sel.innerHTML = '<option value="">— create a file in Repertoire first —</option>'; this.sel = null; }
+    const F = Store.data.files; const opts = [];
+    if (!F.length) { this.sel = null; }
     else {
       const due = F.reduce((a, f) => a + drillStats(f).reviewDue, 0);
-      let o = `<option value="daily">📅 Daily review — everything due today (${due} move${due === 1 ? '' : 's'})</option>`;
-      const nbAll = Notebook.list().filter(x => !x.mastered).length; if (nbAll || this.sel === 'notebook') o += `<option value="notebook">📓 Mistake notebook — ${Notebook.due().length} due of ${nbAll} position${nbAll === 1 ? '' : 's'}</option>`;
-      if (Store.data.games.length && !GameMoves.ready()) { o += `<option value="games">📉 Where I left my prep in lost Chess.com games (checking your games…)</option>`; GameMoves.warm().then(() => { if (Cur === 'drill' && !this.active) this.onShow(); }); }
-      else if (Store.data.games.length) { const gd = this.gameDevs(); const ng = new Set([...gd.values()].flatMap(d => d.games.map(x => x.id))).size; o += `<option value="games">📉 Where I left my prep in lost Chess.com games (${gd.size} position${gd.size === 1 ? '' : 's'}, ${ng} game${ng === 1 ? '' : 's'})</option>`; }
-      if (F.some(f => f.color === 'w')) o += `<option value="all:w">♔ All my White files</option>`;
-      if (F.some(f => f.color === 'b')) o += `<option value="all:b">♚ All my Black files</option>`;
-      o += F.map(f => `<option value="file:${f.id}">${f.color === 'w' ? '♔' : '♚'} ${esc(f.name)}</option>`).join('');
-      sel.innerHTML = o;
-      const vals = [...sel.options].map(x => x.value);
-      if (!vals.includes(this.sel)) this.sel = 'file:' + F[0].id;
-      sel.value = this.sel;
+      opts.push({ v: 'daily', ic: '📅', t: 'Daily review', d: `everything due today · ${due} move${due === 1 ? '' : 's'}` });
+      const nbAll = Notebook.list().filter(x => !x.mastered).length; if (nbAll || this.sel === 'notebook') opts.push({ v: 'notebook', ic: '📓', t: 'Mistake notebook', d: `${Notebook.due().length} due of ${nbAll} position${nbAll === 1 ? '' : 's'}` });
+      if (Store.data.games.length && !GameMoves.ready()) { opts.push({ v: 'games', ic: '📉', t: 'Left prep in lost games', d: 'checking your games…' }); GameMoves.warm().then(() => { if (Cur === 'drill' && !this.active) this.onShow(); }); }
+      else if (Store.data.games.length) { const gd = this.gameDevs(); const ng = new Set([...gd.values()].flatMap(d => d.games.map(x => x.id))).size; opts.push({ v: 'games', ic: '📉', t: 'Left prep in lost games', d: `${gd.size} position${gd.size === 1 ? '' : 's'} · ${ng} game${ng === 1 ? '' : 's'}` }); }
+      const nw = F.filter(f => f.color === 'w').length, nbk = F.length - nw;
+      if (nw && nbk) opts.push({ v: 'all', ic: '♔♚', t: 'Both colors', d: `all ${F.length} files` });
+      if (nw) opts.push({ v: 'all:w', ic: '♔', t: 'All White files', d: `${nw} file${nw === 1 ? '' : 's'}` });
+      if (nbk) opts.push({ v: 'all:b', ic: '♚', t: 'All Black files', d: `${nbk} file${nbk === 1 ? '' : 's'}` });
+      for (const f of F) { const st = drillStats(f); opts.push({ v: 'file:' + f.id, ic: f.color === 'w' ? '♔' : '♚', t: f.name, d: `${st.lines} lines · ${st.due} due`, f, st }); }
+      if (!opts.some(o => o.v === this.sel)) this.sel = 'file:' + F[0].id;
     }
+    this.opts = opts; this.renderPick();
     this.renderProg();
     if (!this.active) { const f = this.file(); this.board.setOrientation(f?.color || 'w'); this.board.set(START); }
+  },
+  renderPick() {
+    const O = this.opts || [], cur = O.find(o => o.v === this.sel);
+    $('#dr-cur').textContent = cur ? `${cur.ic} ${cur.t}` : '— create a file in Repertoire first —';
+    const box = o => `<button class="dr-opt${o.v === this.sel ? ' on' : ''}${o.f ? ' f' + o.f.color : ''}" data-sel="${esc(o.v)}" title="${esc(o.t)}"><span class="dr-ic">${o.ic}</span><span class="dr-t">${esc(o.t)}</span><span class="dr-d">${esc(o.d)}</span>${o.st ? segBar(o.st, false) : ''}</button>`;
+    const groups = [O.filter(o => !o.f), O.filter(o => o.f)];
+    $('#dr-opts').innerHTML = groups.filter(g => g.length).map((g, i) => `${i ? '<div class="dr-gl small muted">Single files</div>' : ''}<div class="dr-grid">${g.map(box).join('')}</div>`).join('');
+  },
+  // which file the current line comes from (when drilling several files), with a shortcut to open it
+  showFrom() {
+    const el = $('#dr-from'); const f = this.f;
+    if (!f || this.nb || f.id === '_nb' || this.sel?.startsWith('file:')) { el.style.display = 'none'; return; }
+    el.style.display = '';
+    el.innerHTML = `<span class="small muted">From</span> <span class="pill ${f.color}">${f.color === 'w' ? '♔ White' : '♚ Black'}</span> <b>${esc(f.name)}</b> <button class="small" id="dr-goto" style="margin-left:auto">Open in Repertoire ↗</button>`;
+    $('#dr-goto').onclick = () => { const id = (this.view != null ? this.line[this.view] : this.line?.[this.pos]) || fileStart(f); Rep.fileId = f.id; Rep.nodeId = f.tree.nodes[id] ? id : fileStart(f); switchView('rep'); Rep.renderAll(); };
   },
   onHide() { this.clearTimer(); ENG._live?.stop(); },
   renderProg() {
@@ -4963,6 +4995,7 @@ const Drill = {
   async start() {
     if (this.sel === 'games' && !GameMoves.ready()) { $('#dr-status').innerHTML = '<span class="spin"></span> Checking your Chess.com games…'; await GameMoves.warm(); }
     if (!this.selFiles().length) { if (this.sel === 'games') { this.stats = { ok: 0, bad: 0, lines: 0 }; this.line = null; this.nextLine(); return; } toast('Create an opening file first'); return; }
+    $('#dr-pick').open = false;
     this.stats = { ok: 0, bad: 0, lines: 0 }; this.line = null; this.f = null; this.completed = false; this.done = new Set(); this.nextLine();
   },
   nextLine(forceRandom) {
@@ -4987,10 +5020,11 @@ const Drill = {
       if (branch > pos && !pendingMiss && ![...prevFails].some(p => p < branch)) { pos = branch; resumed = true; }
     }
     this.f = f; this.line = l; this.pos = pos; this.fails = new Set(); this.completed = false; this.failed = false; this.active = true; this.waiting = false; this.view = null;
+    this.showFrom();
     const sn = f.tree.nodes[this.line[this.pos]];
     this.board.setOrientation(f.color); this.show(sn, true);
     $('#dr-note').innerHTML = '';
-    const multi = this.selFiles().length > 1 ? `<span class="pill ${f.color}">${esc(f.name)}</span> ` : '';
+    const multi = '';
     $('#dr-msg').innerHTML = multi + (resumed ? `↪ Next branch — continuing after <b>${esc(sanLine(f.tree, pathTo(f.tree, sn.id).slice(1)))}</b>` : (prev && prevFails.size ? 'Starting over from the beginning, since a move before the branch was missed.' : ''));
     if (this.newRound) { this.newRound = false; $('#dr-msg').innerHTML = '🔁 You\'ve done every line — starting a new round. ' + $('#dr-msg').innerHTML; }
     const pr = effPrio(f.tree, l[l.length - 1]); if (pr !== 'normal') $('#dr-msg').innerHTML += ` <span class="tag ${pr === 'must' ? 'mistake' : 'good'}">${pr === 'must' ? 'Must know' : 'Rare'}</span>`;
@@ -5034,6 +5068,7 @@ const Drill = {
     const p = this.hist.pop(); this.clearTimer();
     const f = p.f, l = p.l; let pos = l.indexOf(fileStart(f)); if (pos < 0) pos = 0;
     this.f = f; this.line = l; this.pos = pos; this.fails = new Set(); this.completed = false; this.failed = false; this.active = true; this.waiting = false; this.view = null;
+    this.showFrom();
     this.board.setOrientation(f.color); this.show(f.tree.nodes[l[pos]], true);
     $('#dr-viewing')?.remove(); $('#dr-note').innerHTML = ''; $('#dr-msg').innerHTML = '⏮ Back to the previous line — from the start.';
     this.renderProg(); this.step();
@@ -5151,6 +5186,7 @@ const Drill = {
       $('#dr-status').innerHTML = L.length ? '<span class="big-ok">📓 Notebook clear for now 🎉</span>' : '📓 Your mistake notebook is empty';
       $('#dr-msg').innerHTML = L.length ? `Next position due ${new Date(next).toLocaleString()}.` : 'Positions you get wrong in drills and in Game Reviews of your games land here automatically.'; return;
     }
+    $('#dr-from').style.display = 'none';
     const e = due[0]; this.nb = e; this.nbTries = 0; this.hl = 0; this.active = true; this.waiting = false; this.failed = false;
     this.board.setOrientation(e.color); this.board.set(e.fen, null, false, true); this.ev(e.fen);
     const src = e.src === 'review' ? `your game${e.from ? ' vs ' + esc(e.from) : ''}` : `drilling ${esc(e.from || 'a file')}`;
@@ -5528,7 +5564,7 @@ const Ana = {
     else $('#an-head').textContent = '';
     if (this.engine && Cur === 'ana' && !this.practice) this.engine.show(n.fen);
     const myc = this.myColor;
-    const rb = repMovesAt(n.fen, null);
+    const rb = repMovesAt(n.fen, this.side());
     if (this.explorer && Cur === 'ana') this.explorer.show(n.fen, new Set(rb.moves.map(m => m.san)));
     this.coachCard(); this.drawGraph();
     // mark where the game left your prep in the move list, and show your file's move as a blue arrow
@@ -5738,11 +5774,13 @@ const Ana = {
   // blue arrow for the move your repertoire prefers here (main move of each matching file)
   repArrow(n) {
     if (this.practice) { this.board.setBase([]); return; }
-    const hits = (repIndex().get(fenKey(n.fen)) || []).filter(h => !this.myColor || h.file.color === this.myColor);
+    const hits = (repIndex().get(fenKey(n.fen)) || []).filter(h => h.file.color === this.side());
     const seen = new Set(), out = [];
     for (const h of hits) { const c = h.node.children[0]; const k = c && h.file.tree.nodes[c]; if (k && !seen.has(k.uci)) { seen.add(k.uci); out.push({ from: k.uci.slice(0, 2), to: k.uci.slice(2, 4), color: 'b', op: .85 }); } }
     this.board.setBase(out);
   },
+  // the side you're analyzing as: your color in a loaded game, otherwise the side at the bottom of the board
+  side() { return this.myColor || this.board.orientation; },
   prepArrow() {
     const P = this.prepInfo; if (!P || P.status !== 'dev' || !P.expectedUci) return;
     if (this.nodeId !== P.devId && this.nodeId !== P.beforeId) return;
