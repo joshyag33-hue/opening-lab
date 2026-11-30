@@ -122,6 +122,28 @@ function pathTo(tree, id) { const out = []; let n = tree.nodes[id]; while (n) { 
 function mainChild(tree, id) { const c = tree.nodes[id].children[0]; return c || null; }
 function mainEnd(tree, id) { let x = id; while (tree.nodes[x].children.length) x = tree.nodes[x].children[0]; return x; }
 function moverColor(tree, node) { return node.parent ? stm(tree.nodes[node.parent].fen) : null; }
+// transpositions inside one file: a line that ends on a position the file already continues elsewhere
+const _twin = new WeakMap();
+function twinOf(tree, id) {
+  const n = tree.nodes[id]; if (!n || n.children.length || id === 'root') return null;
+  let c = _twin.get(tree); const cnt = Object.keys(tree.nodes).length;
+  if (!c || c.cnt !== cnt) { const m = new Map(); for (const x of Object.values(tree.nodes)) if (x.children.length) { const k = fenKey(x.fen); if (!m.has(k)) m.set(k, x.id); } c = { cnt, m }; _twin.set(tree, c); }
+  const t = c.m.get(fenKey(n.fen)); return t && t !== id ? t : null;
+}
+// lines for drilling: a line that transposes into another line carries on with that line's moves
+function drillLines(tree, from = 'root') {
+  const out = [];
+  for (const l of allLines(tree, from)) {
+    const seen = new Set(l); let ext = [l];
+    for (let hop = 0; hop < 3; hop++) {
+      const nxt = []; let grew = false;
+      for (const a of ext) { const tw = twinOf(tree, a[a.length - 1]); if (!tw || seen.has(tw)) { nxt.push(a); continue; } grew = true; for (const c of allLines(tree, tw)) nxt.push([...a, ...c.slice(1)]); }
+      ext = nxt; if (!grew) break;
+    }
+    out.push(...ext);
+  }
+  return out;
+}
 function allLines(tree, from = 'root') {
   const out = [];
   (function walk(id, acc) { const n = tree.nodes[id]; const a = [...acc, id]; if (!n.children.length) out.push(a); else n.children.forEach(c => walk(c, a)); })(from, []);
@@ -175,6 +197,7 @@ function renderTree(tree, curId, el, { onClick, ann = {}, pre = null, mastery = 
     if (node.prio === 'must') { const f = document.createElement('span'); f.className = 'noteflag'; f.textContent = '⭐'; f.title = 'Must know from here'; sp.append(f); }
     if (node.prio === 'rare') { const f = document.createElement('span'); f.className = 'noteflag'; f.textContent = '◌'; f.title = 'Rare line'; sp.append(f); }
     if (node.auto?.trap) { const f = document.createElement('span'); f.className = 'noteflag'; f.textContent = '⚠'; f.title = node.auto.trap; sp.append(f); }
+    if (!node.children.length && twinOf(tree, node.id)) { const f = document.createElement('span'); f.className = 'noteflag tr'; f.textContent = '↔'; f.title = 'Transposes — this line continues in another line of the file'; sp.append(f); }
     if (mastery && !node.children.length) { const ls = lineStatus(tree, node.id, mastery); if (ls) { const d = document.createElement('span'); d.className = 'ldot ' + ls; d.title = { green: 'Line learned', yellow: 'Line in progress', red: 'Line has a move you got wrong', grey: 'Line not drilled yet' }[ls]; sp.append(d); } }
     return sp;
   };
@@ -660,8 +683,15 @@ async function explorerFetch(fen, db) {
 }
 class ExplorerPanel {
   constructor(el, { onPick }) { this.el = el; this.onPick = onPick; this.req = 0; this.fen = null; }
-  async show(fen, inRep = new Set()) {
-    this.fen = fen; this.inRep = inRep;
+  // ✓ = your move in your files; 📖 = an opponent reply your files are ready for
+  mark(san, inr) { return inr ? '✓ ' : this.info?.prep?.has(san) ? '<span class="exprep">📖</span> ' : ''; }
+  tip(san, inr) {
+    const nm = inr ? this.info?.mine?.get(san) : this.info?.prep?.get(san);
+    if (inr) return nm ? 'Your move in: ' + nm.join(', ') : 'Already in your file';
+    return nm ? 'Opponent reply you have prepared in: ' + nm.join(', ') : 'Click to play';
+  }
+  async show(fen, inRep = new Set(), info = null) {
+    this.fen = fen; this.inRep = inRep; this.info = info;
     const S = Store.S; const id = ++this.req;
     const head = `<h3>Opening explorer <span class="sp"></span>
       <select class="exdb small"><option value="lichess" ${S.explorerDb === 'lichess' ? 'selected' : ''}>Lichess players</option><option value="masters" ${S.explorerDb === 'masters' ? 'selected' : ''}>Masters</option><option value="mine" ${S.explorerDb === 'mine' ? 'selected' : ''}>My Chess.com games</option></select></h3>
@@ -672,10 +702,10 @@ class ExplorerPanel {
       </div>`;
     if (!this.el.innerHTML) this.el.innerHTML = head + '<div class="exbody"></div>';
     else { const sel = $('.exdb', this.el); if (sel) sel.value = S.explorerDb; }
-    $('.exdb', this.el).onchange = e => { S.explorerDb = e.target.value; Store.save(); this.show(this.fen, this.inRep); };
+    $('.exdb', this.el).onchange = e => { S.explorerDb = e.target.value; Store.save(); this.show(this.fen, this.inRep, this.info); };
     const mineRow = $('.exmine', this.el); mineRow.style.display = S.explorerDb === 'mine' ? '' : 'none';
     $('.ex-tc', this.el).value = S.myTc; $('.ex-per', this.el).value = S.myPeriod; $('.ex-col', this.el).value = S.myColor;
-    for (const [cls, k] of [['.ex-tc', 'myTc'], ['.ex-per', 'myPeriod'], ['.ex-col', 'myColor']]) $(cls, this.el).onchange = e => { S[k] = e.target.value; Store.save(); this.show(this.fen, this.inRep); };
+    for (const [cls, k] of [['.ex-tc', 'myTc'], ['.ex-per', 'myPeriod'], ['.ex-col', 'myColor']]) $(cls, this.el).onchange = e => { S[k] = e.target.value; Store.save(); this.show(this.fen, this.inRep, this.info); };
     const body = $('.exbody', this.el);
     if (S.explorerDb === 'mine') {
       if (!Store.data.games.length) { body.innerHTML = `<div class="small muted">No Chess.com games loaded yet. <a href="#" class="go-games">Load them in My Games</a> (choose "All time" to get your whole history).</div>`; $('.go-games', body).onclick = e => { e.preventDefault(); switchView('games'); }; return; }
@@ -690,7 +720,7 @@ class ExplorerPanel {
         h += '<table><tr><th>Move</th><th>Played</th><th>Games</th><th>White / Draw / Black</th><th>Last played</th></tr>';
         for (const m of j.moves) {
           const n = m.white + m.draws + m.black; const pw = Math.round(m.white / n * 100), pd = Math.round(m.draws / n * 100), pb = 100 - pw - pd; const inr = inRep.has(m.san);
-          h += `<tr class="click ${inr ? 'inrep' : ''}" data-san="${esc(m.san)}"><td>${inr ? '✓ ' : ''}${esc(m.san)}</td><td>${Math.round(n / tot * 100)}%</td><td>${n}</td>
+          h += `<tr class="click ${inr ? 'inrep' : ''}" data-san="${esc(m.san)}" title="${esc(this.tip(m.san, inr))}"><td>${this.mark(m.san, inr)}${esc(m.san)}</td><td>${Math.round(n / tot * 100)}%</td><td>${n}</td>
             <td><div class="wdb"><div class="w" style="width:${pw}%">${pw > 14 ? pw + '%' : ''}</div><div class="d" style="width:${pd}%">${pd > 14 ? pd + '%' : ''}</div><div class="b" style="width:${pb}%">${pb > 14 ? pb + '%' : ''}</div></div></td><td class="small muted">${m.last ? new Date(m.last).toLocaleDateString() : ''}</td></tr>`;
         }
         h += '</table>';
@@ -713,7 +743,7 @@ class ExplorerPanel {
         for (const m of j.moves) {
           const n = m.white + m.draws + m.black; const pw = Math.round(m.white / n * 100), pd = Math.round(m.draws / n * 100), pb = 100 - pw - pd;
           const inr = inRep.has(m.san);
-          h += `<tr class="click ${inr ? 'inrep' : ''}" data-san="${esc(m.san)}" title="${inr ? 'Already in your file' : 'Click to play'}"><td>${inr ? '✓ ' : ''}${esc(m.san)}</td><td>${tot ? Math.round(n / tot * 100) : 0}%</td><td>${n.toLocaleString()}</td>
+          h += `<tr class="click ${inr ? 'inrep' : ''}" data-san="${esc(m.san)}" title="${esc(this.tip(m.san, inr))}"><td>${this.mark(m.san, inr)}${esc(m.san)}</td><td>${tot ? Math.round(n / tot * 100) : 0}%</td><td>${n.toLocaleString()}</td>
             <td><div class="wdb"><div class="w" style="width:${pw}%">${pw > 12 ? pw + '%' : ''}</div><div class="d" style="width:${pd}%">${pd > 12 ? pd + '%' : ''}</div><div class="b" style="width:${pb}%">${pb > 12 ? pb + '%' : ''}</div></div></td></tr>`;
         }
         h += '</table>';
@@ -808,6 +838,8 @@ const Rep = {
   },
   play(uci) {
     const f = this.file(); if (!f) return;
+    const tw = twinOf(f.tree, this.nodeId); const join = tw && f.tree.nodes[tw].children.find(c => f.tree.nodes[c].uci === uci);
+    if (join) { this.nodeId = join; this.refresh(); toast('↔ Transposition — joined your existing line'); return; }
     const id = addChild(f.tree, this.nodeId, uci); if (!id) return;
     this.nodeId = id; Store.saveSoon(); this.refresh(); this.renderFiles();
   },
@@ -880,7 +912,8 @@ const Rep = {
   _treeOnly() { const f = this.file(); const pre = new Set(pathTo(f.tree, fileStart(f)).slice(1).map(n => n.id)); if (pre.size) pre.delete(fileStart(f)); renderTree(f.tree, this.nodeId, $('#rep-tree'), { onClick: id => { this.nodeId = id; this.refresh(); }, pre, mastery: Store.S.mastery !== false ? f.color : null }); },
   refreshBoard() { const f = this.file(); if (!f) return; const n = f.tree.nodes[this.nodeId]; this.board.set(n.fen, n.uci ? { from: n.uci.slice(0, 2), to: n.uci.slice(2, 4) } : null);
     // arrows for the moves in this file: main move blue, alternatives yellow
-    this.board.setBase(n.children.map((c, i) => { const k = f.tree.nodes[c]; return { from: k.uci.slice(0, 2), to: k.uci.slice(2, 4), color: i ? 'y' : 'b', op: i ? .6 : .85 }; }));
+    const tw = twinOf(f.tree, this.nodeId); // a transposed position shows the moves of the line it joins
+    this.board.setBase((tw ? f.tree.nodes[tw] : n).children.map((c, i) => { const k = f.tree.nodes[c]; return { from: k.uci.slice(0, 2), to: k.uci.slice(2, 4), color: i ? 'y' : 'b', op: i ? .6 : .85 }; }));
   },
   refresh() {
     const f = this.file(); if (!f) return; const t = f.tree; if (!t.nodes[this.nodeId]) this.nodeId = 'root';
@@ -895,8 +928,10 @@ const Rep = {
     const mover = n.parent ? (stm(t.nodes[n.parent].fen)) : null;
     if ($('#rep-note-h')) $('#rep-note-h').textContent = n.parent ? `Notes after ${fullmove(t.nodes[n.parent].fen)}${mover === 'w' ? '.' : '…'} ${n.san}` : 'Notes for this opening (start position)';
     const yourTurn = stm(n.fen) === f.color;
-    const kids = n.children.map(c => t.nodes[c].san);
-    $('#rep-hint').innerHTML = yourTurn
+    const tw = twinOf(t, n.id);
+    const kids = (tw ? t.nodes[tw] : n).children.map(c => t.nodes[c].san);
+    if (tw) { $('#rep-hint').innerHTML = `↔ <b>Transposes</b> into your line <a href="#" id="rep-twin">${esc(sanLine(t, pathTo(t, tw).slice(1)).slice(-70))}</a> — it continues with <b>${kids.map(esc).join(', ')}</b>. Play one of these to follow it (no duplicate moves are added); drills continue through it too.`; $('#rep-twin').onclick = e => { e.preventDefault(); this.nodeId = tw; this.refresh(); }; }
+    else $('#rep-hint').innerHTML = yourTurn
       ? (kids.length ? `Your move here: <b>${esc(kids[0])}</b>${kids.length > 1 ? ` (also: ${kids.slice(1).map(esc).join(', ')})` : ''}. Drills will accept any of these.` : `<span style="color:var(--inacc)">Your move — add the move you want to play here.</span>`)
       : (kids.length ? `Opponent replies you've prepared: ${kids.map(esc).join(', ')}.` : `Opponent to move — add the replies you expect (check the explorer for the most common ones).`);
     this.engine.show(n.fen);
@@ -1053,8 +1088,9 @@ const Drill = {
     if (s === 'all:b') return F.filter(f => f.color === 'b');
     if (s === 'daily' || s === 'all') return F;
     if (s === 'notebook') return F.length ? F : [{ id: '_nb', color: 'w', tree: newTree(), name: 'Notebook' }];
+    if (s === 'scout') { const ids = new Set(Scout.items().map(x => x.f.id)); return Store.data.files.filter(f => ids.has(f.id)); }
     if (s === 'games') { const ids = new Set([...this.gameDevs().values()].map(d => d.f.id)); return F.filter(f => ids.has(f.id)); }
-    return F.slice(0, 1);
+    return [];
   },
   init() {
     const v = $('#v-drill');
@@ -1135,12 +1171,13 @@ const Drill = {
       const nbAll = Notebook.list().filter(x => !x.mastered).length; if (nbAll || this.sel === 'notebook') opts.push({ v: 'notebook', ic: '📓', t: 'Mistake notebook', d: `${Notebook.due().length} due of ${nbAll} position${nbAll === 1 ? '' : 's'}` });
       if (Store.data.games.length && !GameMoves.ready()) { opts.push({ v: 'games', ic: '📉', t: 'Left prep in lost games', d: 'checking your games…' }); GameMoves.warm().then(() => { if (Cur === 'drill' && !this.active) this.onShow(); }); }
       else if (Store.data.games.length) { const gd = this.gameDevs(); const ng = new Set([...gd.values()].flatMap(d => d.games.map(x => x.id))).size; opts.push({ v: 'games', ic: '📉', t: 'Left prep in lost games', d: `${gd.size} position${gd.size === 1 ? '' : 's'} · ${ng} game${ng === 1 ? '' : 's'}` }); }
+      if (Scout.data) opts.push({ v: 'scout', ic: '🔍', t: 'vs ' + Scout.data.user, d: `${Scout.lineCount()} of your lines they reach` });
       const nw = F.filter(f => f.color === 'w').length, nbk = F.length - nw;
       if (nw && nbk) opts.push({ v: 'all', ic: '♔♚', t: 'Both colors', d: `all ${F.length} files` });
       if (nw) opts.push({ v: 'all:w', ic: '♔', t: 'All White files', d: `${nw} file${nw === 1 ? '' : 's'}` });
       if (nbk) opts.push({ v: 'all:b', ic: '♚', t: 'All Black files', d: `${nbk} file${nbk === 1 ? '' : 's'}` });
       for (const f of F) { const st = drillStats(f); opts.push({ v: 'file:' + f.id, ic: f.color === 'w' ? '♔' : '♚', t: f.name, d: `${st.lines} lines · ${st.due} due`, f, st }); }
-      if (!opts.some(o => o.v === this.sel)) this.sel = 'file:' + F[0].id;
+      if (!opts.some(o => o.v === this.sel)) this.sel = null;
     }
     this.opts = opts; this.renderPick();
     this.renderProg();
@@ -1148,7 +1185,7 @@ const Drill = {
   },
   renderPick() {
     const O = this.opts || [], cur = O.find(o => o.v === this.sel);
-    $('#dr-cur').textContent = cur ? `${cur.ic} ${cur.t}` : '— create a file in Repertoire first —';
+    $('#dr-cur').textContent = cur ? `${cur.ic} ${cur.t}` : (O.length ? 'nothing yet — pick below' : '— create a file in Repertoire first —');
     const box = o => `<button class="dr-opt${o.v === this.sel ? ' on' : ''}${o.f ? ' f' + o.f.color : ''}" data-sel="${esc(o.v)}" title="${esc(o.t)}"><span class="dr-ic">${o.ic}</span><span class="dr-t">${esc(o.t)}</span><span class="dr-d">${esc(o.d)}</span>${o.st ? segBar(o.st, false) : ''}</button>`;
     const groups = [O.filter(o => !o.f), O.filter(o => o.f)];
     $('#dr-opts').innerHTML = groups.filter(g => g.length).map((g, i) => `${i ? '<div class="dr-gl small muted">Single files</div>' : ''}<div class="dr-grid">${g.map(box).join('')}</div>`).join('');
@@ -1172,6 +1209,7 @@ const Drill = {
   },
   items() {
     const out = [];
+    if (this.sel === 'scout') return Scout.items();
     if (this.sel === 'games') {
       for (const d of this.gameDevs().values()) {
         const f = d.f; const sid = fileStart(f); const toP = pathTo(f.tree, d.pid).map(n => n.id);
@@ -1182,7 +1220,7 @@ const Drill = {
     }
     for (const f of this.selFiles()) {
       const sid = fileStart(f); const prefix = pathTo(f.tree, sid).map(n => n.id).slice(0, -1);
-      for (const l of allLines(f.tree, sid)) { const full = [...prefix, ...l]; if (userNodesOfLine(f, full, prefix.length).length) out.push({ f, l: full, pre: prefix.length }); }
+      for (const l of drillLines(f.tree, sid)) { const full = [...prefix, ...l]; if (userNodesOfLine(f, full, prefix.length).length) out.push({ f, l: full, pre: prefix.length }); }
     }
     return out;
   },
@@ -1231,6 +1269,7 @@ const Drill = {
     return top[Math.floor(Math.random() * top.length)];
   },
   async start() {
+    if (!this.sel) { $('#dr-pick').open = true; toast('Pick what to drill first'); return; }
     if (this.sel === 'games' && !GameMoves.ready()) { $('#dr-status').innerHTML = '<span class="spin"></span> Checking your Chess.com games…'; await GameMoves.warm(); }
     if (!this.selFiles().length) { if (this.sel === 'games') { this.stats = { ok: 0, bad: 0, lines: 0 }; this.line = null; this.nextLine(); return; } toast('Create an opening file first'); return; }
     $('#dr-pick').open = false;
@@ -1761,7 +1800,7 @@ const Ana = {
     v.innerHTML = boardBlock('ana') + `<div class="side">
       <div class="card"><h3>Analysis board <span class="sp"></span><button class="small" id="an-load">Load PGN / FEN</button><button class="small" id="an-clear">Clear</button></h3>
         <div id="an-head" class="small muted" style="margin-bottom:6px"></div>
-        <div id="an-prepbar" style="margin-bottom:8px"></div>
+        <div id="an-open" class="an-open" style="display:none"></div><div id="an-prepbar" style="margin-bottom:8px"></div>
         <div id="an-coach" style="display:none;margin-bottom:8px"></div>
         <div class="tree" id="an-tree"></div>
         <div class="row" style="margin-top:8px"><button class="small primary" id="an-review">📊 Game Review</button><button class="small" id="an-prep">📖 Compare with my repertoire</button>
@@ -1774,7 +1813,7 @@ const Ana = {
     $('#ana-nav').innerHTML = `<button data-a="start">⏮</button><button data-a="back">◀</button><button data-a="fwd">▶</button><button data-a="end">⏭</button><button data-a="flip">⇅</button>`;
     $('#ana-nav').onclick = e => { const a = e.target.closest('button')?.dataset.a; if (a) this.nav(a); };
     $('#an-load').onclick = () => this.loadDialog();
-    $('#an-clear').onclick = () => { this.tree = newTree(); this.nodeId = 'root'; this.headers = null; this.myColor = null; this.ann = {}; this.rev = null; this.practice = null; this.prepInfo = null; this.prepBanner(); $('#an-report').innerHTML = ''; this.refresh(); };
+    $('#an-clear').onclick = () => { this.tree = newTree(); this.nodeId = 'root'; this.headers = null; this.myColor = null; this.openName = null; this.ann = {}; this.rev = null; this.practice = null; this.prepInfo = null; this.prepBanner(); $('#an-report').innerHTML = ''; this.refresh(); };
     $('#an-review').onclick = () => this.review();
     $('#an-prep').onclick = () => this.prep();
     $('#an-save').onclick = () => this.saveLine();
@@ -1800,10 +1839,20 @@ const Ana = {
     renderTree(t, this.nodeId, $('#an-tree'), { onClick: id => { this.nodeId = id; this.refresh(); }, ann: this.ann });
     if (this.headers) { const H = this.headers; $('#an-head').innerHTML = `${esc(H.White || '?')}${H.WhiteElo ? ' (' + esc(H.WhiteElo) + ')' : ''} vs ${esc(H.Black || '?')}${H.BlackElo ? ' (' + esc(H.BlackElo) + ')' : ''}${H.Result && H.Result !== '*' ? ' · ' + esc(H.Result) : ''}${H.Date && !H.Date.includes('?') ? ' · ' + esc(H.Date) : ''}${H.Link ? ` · <a href="${esc(H.Link)}" target="_blank" rel="noopener">open game ↗</a>` : ''}`; }
     else $('#an-head').textContent = '';
+    // name the opening automatically: from the game (Chess.com), the weak spot it came from, and your files that reach this position
+    { const H = this.headers || {}; const gname = this.openName || (H.ECOUrl ? openingName(H.ECOUrl, '') : '');
+      const fl = filesAt(n.fen, this.side()); const anyFl = fl.length ? fl : filesAt(n.fen, null);
+      $('#an-open').innerHTML = (gname ? `<span class="small muted">Opening</span> <b>${esc(gname)}</b>` : '') + (fl.length ? `${gname ? ' · ' : ''}<span class="small muted">In your files</span> <b>${esc(fl.join(', '))}</b>` : (anyFl.length ? `${gname ? ' · ' : ''}<span class="small muted">In your ${this.side() === 'w' ? 'Black' : 'White'} files</span> ${esc(anyFl.join(', '))}` : ''));
+      $('#an-open').style.display = $('#an-open').innerHTML ? '' : 'none'; }
     if (this.engine && Cur === 'ana' && !this.practice) this.engine.show(n.fen);
     const myc = this.myColor;
     const rb = repMovesAt(n.fen, this.side());
-    if (this.explorer && Cur === 'ana') this.explorer.show(n.fen, new Set(rb.moves.map(m => m.san)));
+    if (this.explorer && Cur === 'ana') {
+      // only your own side's moves get the green ✓; opponent replies your files cover get a 📖
+      const names = new Map(); for (const h of rb.hits) for (const c of h.node.children) { const k = h.file.tree.nodes[c].san; if (!names.has(k)) names.set(k, []); if (!names.get(k).includes(h.file.name)) names.get(k).push(h.file.name); }
+      const mineTurn = stm(n.fen) === this.side();
+      this.explorer.show(n.fen, mineTurn ? new Set(names.keys()) : new Set(), mineTurn ? { mine: names } : { prep: names });
+    }
     this.coachCard(); this.drawGraph();
     // mark where the game left your prep in the move list, and show your file's move as a blue arrow
     const P = this.prepInfo;
@@ -1814,7 +1863,7 @@ const Ana = {
   loadMoves(startFen, ucis, headers, myColor) {
     this.tree = newTree(startFen); let id = 'root';
     for (const u of ucis) { const nid = addChild(this.tree, id, u); if (!nid) break; id = nid; }
-    this.headers = headers; this.myColor = myColor; this.ann = {}; this.rev = null; this.practice = null; this.nodeId = 'root'; $('#an-report') && ($('#an-report').innerHTML = '');
+    this.headers = headers; this.myColor = myColor; this.openName = null; this.ann = {}; this.rev = null; this.practice = null; this.nodeId = 'root'; $('#an-report') && ($('#an-report').innerHTML = '');
     this.computePrep(); this.prepBanner();
     if (myColor) this.board.setOrientation(myColor);
     if (Cur === 'ana') this.refresh();
@@ -2033,9 +2082,11 @@ const Ana = {
     let h = '';
     for (const c of colors) {
       const r = prepCheck(ml.map(n => n.fen), ml.slice(1).map(n => n.uci), c);
-      h += `<div class="fb ${r.cls}" style="margin-top:6px"><div class="t">${my ? '' : (c === 'w' ? 'As White: ' : 'As Black: ')}${r.title}</div><div class="small">${r.body}</div></div>`;
+      h += `<div class="dr-opt cmp f${c} fb ${r.cls}"><span class="small muted">${c === 'w' ? '♔ As White' : '♚ As Black'}</span>
+        <span class="dr-t" title="${esc((r.files || []).join(', '))}">${r.files?.length ? esc(r.files.join(', ')) : 'No file covers this game'}</span>
+        <span class="small" style="font-weight:600">${r.title}</span><span class="small">${r.body}</span></div>`;
     }
-    $('#an-report').innerHTML = h;
+    $('#an-report').innerHTML = `<div class="dr-grid cmp-grid" style="margin-top:8px">${h}</div>`;
   },
   saveLine() {
     const files = Store.data.files; if (!files.length) { toast('Create a file in Repertoire first'); return; }
@@ -2051,20 +2102,21 @@ const Ana = {
 // compare a game with your files
 function prepCheck(fens, ucis, color, sans) {
   const files = Store.data.files.filter(f => f.color === color);
-  if (!files.length) return { status: 'nofile', cls: 'info', title: 'No files for this color', body: `You have no ${color === 'w' ? 'White' : 'Black'} opening files yet.` };
+  if (!files.length) return ret({ status: 'nofile', cls: 'info', title: 'No files for this color', body: `You have no ${color === 'w' ? 'White' : 'Black'} opening files yet.` });
+  let names = []; const ret = o => ({ ...o, files: names });
   for (let i = 0; i < ucis.length; i++) {
-    const fen = fens[i]; const rb = repMovesAt(fen, color);
+    const fen = fens[i]; const rb = repMovesAt(fen, color); if (rb.inBook) names = [...new Set(rb.hits.map(h => h.file.name))];
     const mvNum = fullmove(fen) + (stm(fen) === 'w' ? '.' : '…');
     const played = sans?.[i] || tryMove(fen, ucis[i])?.san || ucis[i];
     if (!rb.inBook) {
-      if (i === 0) return { status: 'nofile', cls: 'info', title: 'Not covered by your files', body: 'The game\'s starting position isn\'t in any file.', ply: 0 };
-      return { status: 'end', cls: 'info', title: 'Out of book', body: `Left your files at ${mvNum}`, ply: i };
+      if (i === 0) return ret({ status: 'nofile', cls: 'info', title: 'Not covered by your files', body: 'The game\'s starting position isn\'t in any file.', ply: 0 });
+      return ret({ status: 'end', cls: 'info', title: 'Out of book', body: `Left your files at ${mvNum}`, ply: i });
     }
-    if (!rb.moves.length) return { status: 'end', cls: 'good', title: `Followed your prep to the end of the line (${Math.floor((i + 1) / 2)} move${Math.floor((i + 1) / 2) === 1 ? '' : 's'})`, body: `Your file stops at ${mvNum} — consider extending it with what you played: <b>${esc(played)}</b>.`, ply: i };
+    if (!rb.moves.length) return ret({ status: 'end', cls: 'good', title: `Followed your prep to the end of the line (${Math.floor((i + 1) / 2)} move${Math.floor((i + 1) / 2) === 1 ? '' : 's'})`, body: `Your file stops at ${mvNum} — consider extending it with what you played: <b>${esc(played)}</b>.`, ply: i });
     const ok = rb.moves.find(m => m.uci === ucis[i]);
     if (ok) continue;
-    if (stm(fen) === color) return { status: 'dev', hits: rb.moves.map(m => ({ fileId: m.file.id, nodeId: m.node.id })), fen, cls: 'mistake', title: `You deviated at ${mvNum} ${esc(played)}`, body: `Your file "${esc(rb.moves[0].file.name)}" plays <b>${rb.moves.map(m => esc(m.san)).join(' / ')}</b>.` + (rb.moves[0].node.note ? `<div class="note-view">${esc(rb.moves[0].node.note)}</div>` : ''), ply: i, played, expected: rb.moves.map(m => m.san), expectedUci: rb.moves.map(m => m.uci), file: rb.moves[0].file.name };
-    return { status: 'opp', cls: 'inaccuracy', title: `Opponent left your prep at ${mvNum} ${esc(played)}`, body: `You've prepared ${rb.moves.map(m => esc(m.san)).join(', ')} here. Consider adding ${esc(played)} to your file.`, ply: i, played, expected: rb.moves.map(m => m.san), expectedUci: rb.moves.map(m => m.uci), file: rb.moves[0].file.name };
+    if (stm(fen) === color) return ret({ status: 'dev', hits: rb.moves.map(m => ({ fileId: m.file.id, nodeId: m.node.id })), fen, cls: 'mistake', title: `You deviated at ${mvNum} ${esc(played)}`, body: `Your file "${esc(rb.moves[0].file.name)}" plays <b>${rb.moves.map(m => esc(m.san)).join(' / ')}</b>.` + (rb.moves[0].node.note ? `<div class="note-view">${esc(rb.moves[0].node.note)}</div>` : ''), ply: i, played, expected: rb.moves.map(m => m.san), expectedUci: rb.moves.map(m => m.uci), file: rb.moves[0].file.name });
+    return ret({ status: 'opp', cls: 'inaccuracy', title: `Opponent left your prep at ${mvNum} ${esc(played)}`, body: `You've prepared ${rb.moves.map(m => esc(m.san)).join(', ')} here. Consider adding ${esc(played)} to your file.`, ply: i, played, expected: rb.moves.map(m => m.san), expectedUci: rb.moves.map(m => m.uci), file: rb.moves[0].file.name });
   }
   return { status: 'full', cls: 'best', title: 'Whole game stayed inside your prep', body: '', ply: ucis.length };
 }
@@ -2404,12 +2456,12 @@ function fileSig(f) {
   return h.toString(36) + '.' + s.length.toString(36);
 }
 // fingerprints of earlier published versions of each featured file (so copies people never edited can be updated)
-const FEAT_PREV = {"0": ["1w5asvm.uj"], "1": ["1vr5h44.xy"], "2": ["lois9q.tv"], "3": ["latlv6.cc"], "4": ["156zxu2.10u"], "5": ["z763fa.ov"], "6": ["17cjins.px"], "7": ["iihacx.bv"], "8": ["gy15b7.fb"], "9": ["zl2dov.9y"], "10": ["1vznx87.et"], "11": ["hcik9c.fr"]};
+const FEAT_PREV = {"0":["1w5asvm.uj"],"1":["1vr5h44.xy"],"2":["lois9q.tv"],"3":["latlv6.cc"],"4":["156zxu2.10u","1jtdw75.1q6"],"5":["z763fa.ov"],"6":["17cjins.px"],"7":["iihacx.bv"],"8":["gy15b7.fb"],"9":["zl2dov.9y"],"10":["1vznx87.et","1jlnlj6.f1"],"11":["hcik9c.fr"],"12":["om4wgx.d1"]};
 // keep featured files up to date for people who already have them: replace unedited copies (drill progress kept), add newly published files
 function syncFeatured() {
   const D = Store.data; let upd = 0, add = 0;
   const mine = D.files.filter(f => f.featId != null);
-  if (D.featSeen == null) D.featSeen = mine.length ? Math.min(FEATURED.length, 12) : FEATURED.length; // 12 = files published before this feature
+  if (D.featSeen == null) D.featSeen = mine.length ? Math.min(FEATURED.length, 12) : FEATURED.length; // 12 = files published before this feature (later visits store featSeen)
   for (const f of mine) {
     const F0 = FEATURED[f.featId]; if (!F0) continue;
     const cur = fileSig(f), t = featuredTree(F0), fresh = { name: F0.name, color: F0.color, tree: t.tree }, want = fileSig(fresh);
@@ -2455,13 +2507,13 @@ const Coach = {
       <ul class="small" style="margin:0 0 8px;padding-left:18px"><li><b>Missing replies</b>: opponent moves that are common in real games (Lichess database) but not in your file — with Stockfish's recommended answer.</li>
       <li><b>Unfinished lines</b>: lines that stop when it's your move.</li><li><b>Dubious moves</b>: your moves that Stockfish thinks lose value.</li></ul>
       <label>Flag opponent replies played in at least</label><select id="co-min"><option value="0.03">3% of games</option><option value="0.05" selected>5% of games</option><option value="0.1">10% of games</option><option value="0.15">15% of games</option><option value="0.2">20% of games</option></select>
-      <label>Check positions up to move</label><select id="co-dep"><option>8</option><option selected>12</option><option>16</option><option>25</option></select>
+      <label>Check positions up to move</label><select id="co-dep">${[4, 6, 8, 10, 12, 16, 25].map(d => `<option ${d === (Store.S.coachDep || 10) ? 'selected' : ''}>${d}</option>`).join('')}</select>
       <label>Check against</label>
       <label class="chk"><input type="checkbox" id="co-li" ${Store.S.lichessToken ? 'checked' : 'disabled'}> Lichess players (your rating filter)${Store.S.lichessToken ? '' : ' — needs a Lichess token'}</label>
       <label class="chk"><input type="checkbox" id="co-ma"> Masters games</label>
       <label class="chk"><input type="checkbox" id="co-my" ${Store.data.games.length ? 'checked' : 'disabled'}> My Chess.com games — what my opponents actually play${Store.data.games.length ? ` (${Store.data.games.length} loaded)` : ' — load them in My Games first'}</label>
       ${Store.S.lichessToken ? '' : '<p class="small" style="color:var(--inacc)">No Lichess token set — only Stockfish checks will run. Add a token in Settings to find missing replies.</p>'}`,
-      [{ label: 'Cancel', value: null }, { label: 'Run coach', cls: 'primary', value: 'ok', onClick: box => { box._v = { min: +$('#co-min', box).value, dep: +$('#co-dep', box).value, dbs: [['lichess', '#co-li'], ['masters', '#co-ma'], ['mine', '#co-my']].filter(([k, id]) => $(id, box).checked).map(([k]) => k) }; } }]);
+      [{ label: 'Cancel', value: null }, { label: 'Run coach', cls: 'primary', value: 'ok', onClick: box => { Store.S.coachDep = +$('#co-dep', box).value; box._v = { min: +$('#co-min', box).value, dep: +$('#co-dep', box).value, dbs: [['lichess', '#co-li'], ['masters', '#co-ma'], ['mine', '#co-my']].filter(([k, id]) => $(id, box).checked).map(([k]) => k) }; } }]);
     if (r !== 'ok') return;
     const o = $('#modal-box')._v; engines();
     this.running = true; this.sugs = []; this.file = f;
@@ -2859,17 +2911,34 @@ function _weakSpots(games, max) {
   return res;
 }
 function movesText(sans) { return sans.map((s, i) => (i % 2 === 0 ? (i / 2 + 1) + '. ' : '') + s).join(' '); }
+// name a line from the openings Chess.com recorded for those games (shared part of the names, else the most common family)
+function lineOpening(ids) {
+  const byId = new Map(Store.data.games.map(g => [g.id, g]));
+  const names = ids.map(id => byId.get(id)?.opening).filter(n => n && !/^(Unknown|ECO)/.test(n));
+  if (!names.length) return '';
+  const ws = names.map(n => openingFamily(n).fam.split(' ')); let k = 0;
+  while (ws.every(w => w[k] && w[k] === ws[0][k])) k++;
+  if (k >= 2) return ws[0].slice(0, k).join(' ').replace(/:$/, '');
+  const cnt = new Map(); for (const n of names) { const b = openingFamily(n).base; cnt.set(b, (cnt.get(b) || 0) + 1); }
+  return [...cnt].sort((a, b) => b[1] - a[1])[0][0];
+}
+function filesAt(fen, color) { return [...new Set((repIndex().get(fenKey(fen)) || []).filter(h => h.node.id !== 'root' && (!color || h.file.color === color)).map(h => h.file.name))]; }
 function weakHtml(list, compact) {
   if (!list.length) return '<div class="small muted">No clear weak spots yet (needs at least 5 games in a line with a score of 45% or less).</div>';
-  return `<table><tr><th>As</th><th>Line</th><th>Games</th><th>Score</th>${compact ? '' : '<th>In your files?</th><th></th>'}</tr>${list.map((e, i) => {
+  return `<div class="dr-grid wk-grid">${list.map((e, i) => {
     const t = newTree(); importPgnIntoTree(t, movesText(e.moves), 'root', false); const end = t.nodes[mainEnd(t, 'root')];
-    const cov = repMovesAt(end.fen, e.my).inBook;
-    return `<tr><td><span class="pill ${e.my}">${e.my === 'w' ? 'W' : 'B'}</span></td><td>${esc(movesText(e.moves))}</td><td>${e.n} <span class="muted small">(${e.W}W ${e.D}D ${e.L}L)</span></td><td style="color:var(--blun);font-weight:700">${Math.round(e.score * 100)}%</td>
-    ${compact ? '' : `<td class="small">${cov ? '<span style="color:var(--good)">✓ covered</span>' : '<span style="color:var(--inacc)">✗ not covered</span>'}</td><td style="white-space:nowrap"><button class="small" data-wa="${i}">Analyze</button> <button class="small primary" data-wb="${i}">🤖 Build file</button></td>`}</tr>`;
-  }).join('')}</table>`;
+    const fl = filesAt(end.fen, e.my); e.name = e.name ?? lineOpening(e.ids);
+    return `<div class="dr-opt wk f${e.my}">
+      <span class="dr-t" title="${esc(e.name || movesText(e.moves))}"><span class="pill ${e.my}">${e.my === 'w' ? '♔ White' : '♚ Black'}</span> ${esc(e.name || 'Opening')}</span>
+      <span class="dr-d wk-line">${esc(movesText(e.moves))}</span>
+      <span class="dr-d">${e.n} games · ${e.W}W ${e.D}D ${e.L}L · <b style="color:var(--blun)">${Math.round(e.score * 100)}%</b></span>
+      ${compact ? '' : `<span class="dr-d">${fl.length ? `<span style="color:var(--good)">✓ in ${esc(fl.slice(0, 2).join(', '))}${fl.length > 2 ? ' +' + (fl.length - 2) : ''}</span>` : '<span style="color:var(--inacc)">✗ not in your files</span>'}</span>`}
+      <span class="wk-btns"><button class="small" data-wa="${i}">Analyze</button>${compact ? '' : ` <button class="small primary" data-wb="${i}">🤖 Build</button>`}</span>
+    </div>`;
+  }).join('')}</div>`;
 }
 function wireWeak(el, list) {
-  $$('[data-wa]', el).forEach(b => b.onclick = () => { const e = list[+b.dataset.wa]; const t = newTree(); importPgnIntoTree(t, movesText(e.moves), 'root', false); Ana.loadPath(pathTo(t, mainEnd(t, 'root'))); Ana.myColor = e.my; Ana.board.setOrientation(e.my); switchView('ana'); });
+  $$('[data-wa]', el).forEach(b => b.onclick = () => { const e = list[+b.dataset.wa]; const t = newTree(); importPgnIntoTree(t, movesText(e.moves), 'root', false); Ana.loadPath(pathTo(t, mainEnd(t, 'root'))); Ana.myColor = e.my; Ana.openName = e.name ?? lineOpening(e.ids); Ana.board.setOrientation(e.my); switchView('ana'); });
   $$('[data-wb]', el).forEach(b => b.onclick = () => { const e = list[+b.dataset.wb]; Builder.open({ moves: movesText(e.moves), color: e.my }); });
 }
 
@@ -3069,7 +3138,157 @@ window.addEventListener('drop', async e => { const f = e.dataTransfer?.files?.[0
 // ===================================================================
 // Shell
 // ===================================================================
-const Views = { home: Home, rep: Rep, lib: Library, drill: Drill, play: Play, ana: Ana, games: Games };
+
+// ===================================================================
+// VIEW: Scout — prepare for a specific opponent from their public games
+// ===================================================================
+const Scout = {
+  data: null, busy: false,
+  init() {
+    const S = Store.S;
+    $('#v-scout').innerHTML = `<div class="side" style="max-width:1100px;flex:1 1 100%">
+      <div class="card"><h3>🔍 Scout an opponent</h3>
+        <div class="small muted" style="margin-bottom:8px">Enter your next opponent's username. The app reads their recent public games and shows which openings they play, where they leave <i>your</i> files (so you know what to prepare), and lets you drill the lines they're likely to play against you.</div>
+        <div class="row"><input type="text" id="sc-user" placeholder="Opponent's username" style="width:200px" value="${esc(S.scoutUser || '')}">
+          <select id="sc-site"><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option></select>
+          <select id="sc-per"><option value="1">Last month</option><option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option></select>
+          <select id="sc-tc"><option value="">All time controls</option><option>bullet</option><option>blitz</option><option>rapid</option><option>daily</option><option>classical</option></select>
+          <button class="primary" id="sc-go">🔍 Scout</button><span class="small muted" id="sc-st"></span></div>
+      </div>
+      <div id="sc-out"></div></div>`;
+    $('#sc-site').value = S.scoutSite || 'chesscom'; $('#sc-per').value = S.scoutPer || '3';
+    $('#sc-go').onclick = () => this.run();
+    $('#sc-user').onkeydown = e => { if (e.key === 'Enter') this.run(); };
+  },
+  onShow() { if (this.data) this.render(); },
+  async run() {
+    if (this.busy) return;
+    const user = $('#sc-user').value.trim(); if (!user) { toast("Enter your opponent's username"); return; }
+    const site = $('#sc-site').value, per = +$('#sc-per').value, tc = $('#sc-tc').value;
+    Store.S.scoutUser = user; Store.S.scoutSite = site; Store.S.scoutPer = String(per); Store.save();
+    const st = $('#sc-st'); this.busy = true;
+    try {
+      const games = site === 'lichess' ? await this.fromLichess(user, per, st) : await this.fromChesscom(user, per, st);
+      const use = games.filter(g => !tc || g.tc === tc).slice(0, 600);
+      if (!use.length) throw new Error(games.length ? 'No games with that time control in this period' : 'No games found in this period');
+      st.innerHTML = '<span class="spin"></span> Comparing with your files…';
+      const idx = { w: await indexGames(use.filter(g => g.my === 'w')), b: await indexGames(use.filter(g => g.my === 'b')) };
+      this.data = { user, site, games: use, idx, at: Date.now() };
+      st.textContent = `${use.length} games read.`; this.render();
+    } catch (e) { st.innerHTML = `<span style="color:var(--blun)">${esc(e.message === 'Failed to fetch' ? 'Could not reach ' + (site === 'lichess' ? 'Lichess' : 'Chess.com') + ' — check your connection' : e.message)}</span>`; }
+    this.busy = false;
+  },
+  async fromChesscom(user, per, st) {
+    st.innerHTML = '<span class="spin"></span> Finding their games…';
+    const r = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(user.toLowerCase())}/games/archives`);
+    if (r.status === 404) throw new Error('No Chess.com player called "' + user + '"'); if (!r.ok) throw new Error('Chess.com returned ' + r.status);
+    const arch = (await r.json()).archives.slice(-per); const out = [];
+    for (let i = arch.length - 1; i >= 0; i--) {
+      st.innerHTML = `<span class="spin"></span> Reading month ${arch.length - i}/${arch.length}…`;
+      const rr = await fetch(arch[i]); if (!rr.ok) continue;
+      for (const g of (await rr.json()).games || []) { if (g.rules !== 'chess' || !g.pgn || g.initial_setup && !g.initial_setup.startsWith('rnbqkbnr/pppppppp')) continue; const x = Games.fromChesscom(g, user); if (x) { x.id = 'sc:' + x.id; out.push(x); } }
+    }
+    return out.sort((a, b) => b.end - a.end);
+  },
+  async fromLichess(user, per, st) {
+    st.innerHTML = '<span class="spin"></span> Reading their Lichess games…';
+    const since = Date.now() - per * 30.5 * 864e5;
+    const r = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(user)}?max=400&since=${Math.round(since)}&opening=true&clocks=false&evals=false&variant=standard`, { headers: { Accept: 'application/x-chess-pgn' } });
+    if (r.status === 404) throw new Error('No Lichess player called "' + user + '"'); if (!r.ok) throw new Error('Lichess returned ' + r.status);
+    const t = await r.text(); const out = []; const u = user.toLowerCase();
+    for (const p of t.split(/\n\s*\n(?=\s*\[Event)/).map(x => x.trim()).filter(Boolean)) {
+      const H = {}; for (const m of p.matchAll(/\[(\w+) "([^"]*)"\]/g)) H[m[1]] = m[2];
+      if (H.Variant && H.Variant !== 'Standard') continue;
+      const my = (H.White || '').toLowerCase() === u ? 'w' : (H.Black || '').toLowerCase() === u ? 'b' : null; if (!my) continue;
+      const res = H.Result === '1/2-1/2' ? 'D' : (H.Result === '1-0') === (my === 'w') ? 'W' : 'L';
+      const tc = (/(bullet|blitz|rapid|classical|correspondence)/i.exec(H.Event || '') || [])[1]?.toLowerCase().replace('correspondence', 'daily') || '';
+      out.push({ id: 'sc:' + (H.Site || uid()), url: H.Site, pgn: p, my, res, end: Date.parse((H.UTCDate || H.Date || '').replace(/\./g, '-')) || 0, tc, white: H.White, black: H.Black, opening: H.Opening || openingName('', p) });
+    }
+    return out;
+  },
+  // walk your files: at every position where it's their move and they've been there, what did they play that your file doesn't cover?
+  analyze() {
+    const D = this.data; if (D.rep && D.repSig === repSig()) return D.rep;
+    const res = {};
+    for (const c of ['w', 'b']) {
+      const o = c === 'w' ? 'b' : 'w', idx = D.idx[o];
+      const gaps = new Map(), seen = new Set(); let reached = 0, covered = 0, deepest = 0;
+      for (const f of Store.data.files.filter(f => f.color === c)) for (const n of Object.values(f.tree.nodes)) {
+        if (stm(n.fen) !== o) continue; const k = fenKey(n.fen); const rec = idx.get(k); if (!rec) continue;
+        if (seen.has(k)) continue; seen.add(k);
+        // covered if ANY of your files of this color has the move here (or in the line this position transposes into)
+        const have = new Set(repMovesAt(n.fen, c).moves.map(m => m.san));
+        for (const h of (repIndex().get(k) || []).filter(h => h.file.color === c)) { const tw = twinOf(h.file.tree, h.node.id); if (tw) for (const x of h.file.tree.nodes[tw].children) have.add(h.file.tree.nodes[x].san); }
+        const fl = filesAt(n.fen, c);
+        const ply = pathTo(f.tree, n.id).length - 1; reached++;
+        for (const m of rec.values()) {
+          const cnt = m.white + m.draws + m.black;
+          if (have.has(m.san)) { covered += cnt; deepest = Math.max(deepest, ply + 1); continue; }
+          const g = gaps.get(k + m.san) || { fen: n.fen, played: m.san, n: 0, sc: 0, files: [], expected: [...have], ucis: pathTo(f.tree, n.id).slice(1).map(x => x.uci).concat(m.uci), ply };
+          g.files = fl; g.n = cnt; g.sc = o === 'w' ? m.white + m.draws / 2 : m.black + m.draws / 2;
+          gaps.set(k + m.san, g);
+        }
+      }
+      res[c] = { games: D.games.filter(g => g.my === o).length, reached, covered, deepest: Math.ceil(deepest / 2), gaps: [...gaps.values()].sort((a, b) => b.n - a.n || a.ply - b.ply) };
+    }
+    D.rep = res; D.repSig = repSig(); return res;
+  },
+  openings(color) {
+    const m = new Map();
+    for (const g of this.data.games.filter(g => g.my === color)) { const f = openingFamily(g.opening).fam; const e = m.get(f) || { name: f, n: 0, W: 0, D: 0, L: 0, ids: [] }; e.n++; e[g.res]++; e.ids.push(g.id); m.set(f, e); }
+    return [...m.values()].sort((a, b) => b.n - a.n).slice(0, 9);
+  },
+  render() {
+    const D = this.data, el = $('#sc-out'); if (!D) return;
+    const A = this.analyze(); const nW = D.games.filter(g => g.my === 'w').length, nB = D.games.length - nW;
+    const sc = gs => { const n = gs.length; return n ? Math.round(gs.reduce((a, g) => a + (g.res === 'W' ? 1 : g.res === 'D' ? .5 : 0), 0) / n * 100) : 0; };
+    const opBox = (e, col) => `<div class="dr-opt wk"><span class="dr-t" title="${esc(e.name)}">${esc(e.name)}</span><span class="dr-d">${e.n} game${e.n === 1 ? '' : 's'} · they score <b>${Math.round((e.W + e.D / 2) / e.n * 100)}%</b> (${e.W}W ${e.D}D ${e.L}L)</span></div>`;
+    const gapBox = (e, c, i) => { const line = movesText(e.ucis.reduce((a, u, k) => { const sn = tryMove(k ? a.fen : START, u); a.sans.push(sn?.san || u); a.fen = sn?.fen; return a; }, { sans: [], fen: START }).sans);
+      return `<div class="dr-opt wk f${c}"><span class="dr-t">${esc(e.played)} <span class="small muted" style="font-weight:400">— ${e.n}× in their games</span></span>
+        <span class="dr-d wk-line">${esc(line)}</span>
+        <span class="dr-d">Your file${e.files?.length > 1 ? 's' : ''} ${esc((e.files || []).slice(0, 2).join(', '))} ${e.expected?.length ? `expect <b>${e.expected.map(esc).join(' / ')}</b>` : ''}</span>
+        <span class="dr-d">They scored ${Math.round(e.sc / e.n * 100)}% with it</span>
+        <span class="wk-btns"><button class="small primary" data-sg="${c}:${i}">+ Prepare in file</button><button class="small" data-sa="${c}:${i}">Analyze</button></span></div>`; };
+    const side = c => { const a = A[c]; const opp = c === 'w' ? 'b' : 'w'; const ops = this.openings(opp); const hasF = Store.data.files.some(f => f.color === c);
+      return `<div class="card"><h3>${c === 'w' ? '♔ When you are White' : '♚ When you are Black'} <span class="sp"></span><span class="small muted" style="text-transform:none;letter-spacing:0">they had ${opp === 'w' ? 'White' : 'Black'} in ${a.games} games${a.games ? ` · scored ${sc(D.games.filter(g => g.my === opp))}%` : ''}</span></h3>
+        ${a.games ? `<div class="dr-gl small muted">What they play</div><div class="dr-grid wk-grid">${ops.map(e => opBox(e, opp)).join('')}</div>
+        <div class="dr-gl small muted">Against your files</div>
+        ${!hasF ? `<div class="small muted">You have no ${c === 'w' ? 'White' : 'Black'} files yet.</div>` : `<div class="small" style="margin-bottom:6px">${a.reached ? `Their games reach <b>${a.reached}</b> position${a.reached === 1 ? '' : 's'} in your ${c === 'w' ? 'White' : 'Black'} files where it's their move${a.covered ? ` — ${a.covered}× they played a move you've prepared (deepest: move ${a.deepest})` : ''}.` : `Their games never reach a position in your ${c === 'w' ? 'White' : 'Black'} files where it's their move.`}</div>
+        ${a.gaps.length ? `<div class="small muted" style="margin-bottom:6px">Their moves your files don't cover yet (most played first):</div><div class="dr-grid wk-grid">${a.gaps.slice(0, 9).map((e, i) => gapBox(e, c, i)).join('')}</div>` : (a.reached ? '<div class="small" style="color:var(--good)">✓ Everything they play in your lines is already in your files.</div>' : '')}`}` : '<div class="small muted">No games with this color.</div>'}
+      </div>`; };
+    const lines = this.lineCount();
+    el.innerHTML = `<div class="card"><h3>📋 ${esc(D.user)} <span class="small muted" style="text-transform:none;letter-spacing:0">${D.site === 'lichess' ? 'Lichess' : 'Chess.com'} · ${D.games.length} games (${nW} as White, ${nB} as Black) · scored ${sc(D.games)}%</span><span class="sp"></span>
+      <button class="small primary" id="sc-drill" ${lines ? '' : 'disabled'}>🎯 Drill my lines they play (${lines})</button></h3>
+      <div class="small muted">The drill picks the lines of your files that ${esc(D.user)} actually reaches in their games — most-played first. Each uncovered move below opens right in your file with <b>+ Prepare in file</b>.</div></div>
+      ${side('w')}${side('b')}`;
+    $('#sc-drill').onclick = () => { Drill.sel = 'scout'; Drill.stop(); Drill.f = null; switchView('drill'); Drill.start(); };
+    $$('[data-sg]', el).forEach(b => b.onclick = () => { const [c, i] = b.dataset.sg.split(':'); this.prepare(A[c].gaps[+i], c); });
+    $$('[data-sa]', el).forEach(b => b.onclick = () => { const [c, i] = b.dataset.sa.split(':'); const e = A[c].gaps[+i]; Ana.loadMoves(START, e.ucis, null, c); Ana.openName = null; Ana.nodeId = mainEnd(Ana.tree, 'root'); Ana.board.setOrientation(c); switchView('ana'); });
+  },
+  // open your file at the position where they leave your prep, with their move added so you can prepare your answer
+  prepare(e, c) {
+    const hit = (repIndex().get(fenKey(e.fen)) || []).find(h => h.file.color === c); if (!hit) { toast('Position not found in your files'); return; }
+    const f = hit.file; const id = addChild(f.tree, hit.node.id, tryMove(e.fen, e.played)?.uci || e.played); if (!id) return;
+    Store.save(); Rep.fileId = f.id; Rep.nodeId = id; switchView('rep'); Rep.renderAll(); toast(`Added ${e.played} to "${f.name}" — now add your answer`);
+  },
+  // how many moves of this line the opponent's games follow
+  depthReached(f, line) {
+    const idx = this.data?.idx?.[f.color === 'w' ? 'b' : 'w']; if (!idx) return 0; let k = 1;
+    for (; k < line.length; k++) { const n = f.tree.nodes[line[k]]; const rec = idx.get(fenKey(f.tree.nodes[n.parent].fen)); if (!rec || !rec.get(n.san)) break; }
+    return k - 1;
+  },
+  items() {
+    const out = []; if (!this.data) return out;
+    const opp = c => this.data.games.some(g => g.my !== c);
+    for (const f of Store.data.files) {
+      if (!opp(f.color)) continue; const sid = fileStart(f); const prefix = pathTo(f.tree, sid).map(n => n.id).slice(0, -1);
+      for (const l of drillLines(f.tree, sid)) { const full = [...prefix, ...l]; const d = this.depthReached(f, full); if (d < 3) continue; if (!userNodesOfLine(f, full, prefix.length).length) continue; out.push({ f, l: full, pre: prefix.length, gw: Math.min(10, d) }); }
+    }
+    return out;
+  },
+  lineCount() { return this.items().length; },
+};
+const Views = { scout: Scout, home: Home, rep: Rep, lib: Library, drill: Drill, play: Play, ana: Ana, games: Games };
 let Cur = 'home';
 function switchView(v) {
   if (v === Cur) { Views[v].onShow?.(); return; }
@@ -3100,8 +3319,8 @@ if (!Store.data.seeded) {
 }
 syncFeatured();
 engines();
-Library.init(); Rep.init(); Drill.init(); Play.init(); Ana.init(); Games.init();
+Library.init(); Rep.init(); Drill.init(); Play.init(); Ana.init(); Games.init(); Scout.init();
 applyLook();
 Home.onShow();
 Store.loadGames().then(() => { setTimeout(() => GameMoves.warm(), 1500); if (!Store._idbHad && Store.data.games.length) Store.saveGames(); Store.save(); if (Cur === 'games') Games.render(); if (Cur === 'home') Home.onShow(); autoSync(); });
-window.__OL = { fileSig, featuredTree, syncFeatured, moveStatus, restore: restoreBackup, Chess, Games, Drill, ENG, Engine, Coach, Library, Builder, AutoNotes, Home, Sound, Store, Rep, Drill, Play, Ana, Games, switchView }; // for debugging
+window.__OL = { Scout, drillLines, twinOf, addChild, pathTo, indexGames, START, fileSig, featuredTree, syncFeatured, moveStatus, restore: restoreBackup, Chess, Games, Drill, ENG, Engine, Coach, Library, Builder, AutoNotes, Home, Sound, Store, Rep, Drill, Play, Ana, Games, switchView }; // for debugging

@@ -242,6 +242,29 @@ details summary{cursor:pointer;color:var(--muted)}
 }
 /* touch screens: bigger targets, no hover-only affordances */
 @media (hover:none){ .tree .mv{padding:3px 6px} .eline{padding:6px 0} tr.click td{padding:7px 6px} }
+#dr-pick summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;padding:2px 0}
+#dr-pick summary::-webkit-details-marker{display:none}
+#dr-pick .dr-tog::after{content:'▾ hide';margin-left:auto}#dr-pick:not([open]) .dr-tog::after{content:'▸ change'}
+#dr-pick summary .dr-tog{margin-left:auto}
+.dr-opts{max-height:330px;overflow-y:auto;margin-top:8px;padding-right:4px}
+.dr-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.dr-gl{margin:10px 0 5px;text-transform:uppercase;letter-spacing:.6px;font-size:11px}
+.dr-opt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:8px 9px;border-radius:9px;background:var(--panel2);min-height:72px;min-width:0;transition:border-color .12s,background .12s}
+.dr-opt:hover{border-color:#4a5468}
+.dr-opt.on{border-color:var(--accent);background:#25324a;box-shadow:0 0 0 1px var(--accent) inset}
+.dr-opt.fw{border-left:3px solid #e6e6e6}.dr-opt.fb{border-left:3px solid #0b0d10}
+.dr-ic{font-size:16px;line-height:1}
+.dr-t{font-weight:600;font-size:13px;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dr-d{font-size:11px;color:var(--muted)}
+.dr-opt .seg{width:100%;margin-top:auto;height:4px}
+.dr-from{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+@media (max-width:420px){.dr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.exprep{opacity:.75;filter:grayscale(1)}
+.wk-grid .dr-opt{min-height:0;cursor:default;gap:3px}.wk-grid .dr-t{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.wk-line{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--text);opacity:.85}
+.wk-btns{margin-top:auto;padding-top:4px;display:flex;gap:4px;flex-wrap:wrap}
+.cmp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cmp-grid .dr-opt{cursor:default;min-height:0;gap:3px}.cmp-grid .dr-t{white-space:normal}
+.an-open{margin:0 0 8px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);font-size:13px}
 </style>
 </head>
 <body>
@@ -255,6 +278,7 @@ details summary{cursor:pointer;color:var(--muted)}
     <button data-v="play">Play vs AI</button>
     <button data-v="ana">Analyze</button>
     <button data-v="games">My Games</button>
+    <button data-v="scout">Scout</button>
   </nav>
   <div class="sp"></div>
   <button id="btn-sound" title="Sound on/off">🔊</button>
@@ -268,6 +292,7 @@ details summary{cursor:pointer;color:var(--muted)}
   <section class="view" id="v-play"></section>
   <section class="view" id="v-ana"></section>
   <section class="view" id="v-games"></section>
+  <section class="view" id="v-scout"></section>
 </main>
 <div class="modal-bg" id="modal"><div class="modal" id="modal-box"></div></div>
 <div id="toast"></div>
