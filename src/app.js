@@ -66,6 +66,41 @@ function download(name, text, type = 'text/plain') {
 }
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('Copied to clipboard'); } catch (e) { toast('Copy blocked — select the text and copy manually'); } }
 
+// ---------- Lichess connect (OAuth, PKCE) ----------
+// To make "Connect Lichess" work, register the app once at lichess.org/account/oauth/app/create
+// with redirect URI https://opening-lab-chess.netlify.app/ (scopes: study:read, study:write)
+// and paste its client id in LICHESS_CLIENT_ID below. Until then the button explains this
+// and the manual token field in Settings still works.
+const LICHESS_CLIENT_ID = '';
+const LICHESS_SCOPES = 'study:read study:write';
+const lichessRedirectUri = () => location.origin + location.pathname;
+async function lichessConnect() {
+  if (!LICHESS_CLIENT_ID) { toast('Lichess connect isn\'t set up yet — the site needs a Lichess OAuth app registered for it first (one-time setup). The token field below still works.', 6000); return; }
+  try {
+    const rand = [...crypto.getRandomValues(new Uint8Array(48))].map(b => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~'[b % 66]).join('');
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rand));
+    const challenge = btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    localStorage.setItem('openingLab.lichessPkce', rand);
+    const u = new URL('https://lichess.org/oauth');
+    u.search = new URLSearchParams({ response_type: 'code', client_id: LICHESS_CLIENT_ID, redirect_uri: lichessRedirectUri(), scope: LICHESS_SCOPES, code_challenge_method: 'S256', code_challenge: challenge });
+    location.href = u.toString();
+  } catch (e) { toast('Could not start Lichess connect in this browser — paste a token below instead.'); }
+}
+// after returning from lichess.org with ?code=... — exchange it for a token, once
+async function lichessCallback() {
+  const q = new URLSearchParams(location.search); const code = q.get('code');
+  if (!code) return;
+  const verifier = localStorage.getItem('openingLab.lichessPkce');
+  localStorage.removeItem('openingLab.lichessPkce');
+  history.replaceState(null, '', location.pathname);
+  if (!LICHESS_CLIENT_ID || !verifier) return;
+  try {
+    const r = await fetch('https://lichess.org/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: LICHESS_CLIENT_ID, redirect_uri: lichessRedirectUri(), code_verifier: verifier }) });
+    const j = await r.json(); if (!j.access_token) throw 0;
+    Store.S.lichessToken = j.access_token; Store.save(); exCache.clear(); toast('Connected to Lichess ✓');
+  } catch (e) { toast('Lichess connect failed — try again, or paste a token in Settings.'); }
+}
+
 // ---------- storage ----------
 const DEFAULT_SETTINGS = { lichessToken: '', chesscomUser: '', explorerDb: 'lichess', myTc: 'all', myPeriod: 'all', myColor: 'both', ratings: [1600, 1800, 2000, 2200, 2500], speeds: ['blitz', 'rapid', 'classical'], depth: 'normal', liveDepth: 22, months: 3, showExplorer: true, showEngine: true };
 const Store = {
@@ -74,7 +109,7 @@ const Store = {
     try { this.data = JSON.parse(localStorage.getItem(this.key) || 'null'); } catch (e) { this.data = null; }
     if (!this.data) this.data = { files: [], settings: {}, games: [] };
     this.data.settings = { ...DEFAULT_SETTINGS, ...this.data.settings };
-    this.data.files ||= []; this.data.games ||= [];
+    this.data.files ||= []; this.data.games ||= []; this.data.savedGames ||= []; this.data.dismissedPrep ||= [];
   },
   // games live in IndexedDB (much larger quota than localStorage)
   idb() { return this._db ||= new Promise((res, rej) => { try { const r = indexedDB.open('openingLab', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }); },
@@ -142,8 +177,14 @@ function drillLines(tree, from = 'root') {
     }
     out.push(...ext);
   }
-  return out;
+  // dedupe: several move orders transposing to the same positions are one drill, not many
+  const seenK = new Set();
+  return out.filter(l => { const k = l.map(id => fenKey(tree.nodes[id].fen)).join('|'); if (seenK.has(k)) return false; seenK.add(k); return true; });
 }
+// the node that actually continues a position: a transposed leaf continues through its twin
+function effNode(tree, node) { const tw = twinOf(tree, node.id); return tw ? tree.nodes[tw] : node; }
+// canonical key for a drill line: the sequence of positions it visits (node ids differ across transpositions)
+function lineKey(f, l) { return f.id + '|' + l.map(id => fenKey(f.tree.nodes[id].fen)).join('|'); }
 function allLines(tree, from = 'root') {
   const out = [];
   (function walk(id, acc) { const n = tree.nodes[id]; const a = [...acc, id]; if (!n.children.length) out.push(a); else n.children.forEach(c => walk(c, a)); })(from, []);
@@ -456,7 +497,7 @@ class Board {
   constructor(el, { onMove, movable, premoveColor, onPremove } = {}) {
     this.el = el; el.classList.add('board'); this.onMove = onMove; this.movable = movable || (() => true);
     this.premoveColor = premoveColor || (() => null); this.onPremove = onPremove;
-    this.orientation = 'w'; this.fen = START; this.last = null; this.sel = null; this.dests = []; this.arrows = []; this.base = []; this.marks = []; this.premove = null; this.preSel = false;
+    this.orientation = 'w'; this.fen = START; this.last = null; this.sel = null; this.dests = []; this.arrows = []; this.base = []; this.user = []; this.userMarks = []; this._dragArrow = null; this.marks = []; this.premove = null; this.preSel = false;
     this.sqEls = [];
     for (let i = 0; i < 64; i++) { const d = document.createElement('div'); d.className = 'sq'; el.append(d); this.sqEls.push(d); }
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); this.svg.setAttribute('viewBox', '0 0 8 8'); this.svg.classList.add('arrows'); el.append(this.svg);
@@ -476,13 +517,16 @@ class Board {
   set(fen, last = null, keepArrows = false, silent = false) {
     const prev = this.fen;
     if (!silent && last && prev !== fen && this.el.offsetParent !== null) Sound.forMove(prev, fen, last);
-    this.fen = fen; this.last = last; this.sel = null; this.dests = []; this.preSel = false; this.marks = []; this.badge = null; if (!keepArrows) { this.arrows = []; this.base = []; } this.render();
+    this.fen = fen; this.last = last; this.sel = null; this.dests = []; this.preSel = false; this.marks = []; this.badge = null; if (!keepArrows) { this.arrows = []; this.base = []; this.user = []; this.userMarks = []; this._dragArrow = null; } this.render();
   }
   setOrientation(c) { if (this.orientation !== c) { this.orientation = c; this.render(); } }
   flip() { this.orientation = this.orientation === 'w' ? 'b' : 'w'; this.render(); }
   setArrows(a) { this.arrows = a || []; this.drawArrows(); }
   // repertoire arrows: a separate layer the engine arrow never overwrites
   setBase(a) { this.base = a || []; this.drawArrows(); }
+  // user-drawn arrows (Chess.com-style): their own layer, cleared on the next move / board set
+  setUserArrows(a) { this.user = a || []; this.drawArrows(); }
+  clearUser() { this.user = []; this.userMarks = []; this._dragArrow = null; this.render(); }
   setMarks(m) { this.marks = m || []; this.render(); }
   setBadge(b) { this.badge = b || null; this.render(); }
   render() {
@@ -499,6 +543,7 @@ class Board {
       if (this.dests.includes(sq)) { d.classList.add('dest'); if (pm[sq]) d.classList.add('cap'); }
       if (this.premove && (sq === this.premove.from || sq === this.premove.to)) d.classList.add('pre');
       if (this.marks.includes(sq)) d.classList.add('mark');
+      if (this.userMarks.includes(sq)) d.classList.add('umark');
       const bdg = this.badge && this.badge.sq === sq ? `<span class="bdg ${this.badge.cls}">${{ book: '📖', best: '★', excellent: '!', good: '✓', inaccuracy: '?!', mistake: '?', miss: '✗', blunder: '??' }[this.badge.cls] || ''}</span>` : '';
       let html = '';
       if (c === 0) html += `<span class="coord r">${rk}</span>`;
@@ -515,10 +560,10 @@ class Board {
     for (const [k, v] of Object.entries(cols)) s += `<marker id="ah-${k}-${this.el.id}" markerWidth="4" markerHeight="4" refX="2.2" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="${v}"/></marker>`;
     s += '</defs>';
     const same = (a, b) => a.from === b.from && a.to === b.to;
-    const list = [...this.base, ...this.arrows.filter(a => !(a.color === 'g' && this.base.some(b => same(a, b))))];
+    const list = [...this.base, ...this.arrows.filter(a => !(a.color === 'g' && this.base.some(b => same(a, b)))), ...this.user, ...(this._dragArrow ? [this._dragArrow] : [])];
     for (const a of list) {
       const [x1, y1] = ctr(a.from), [x2, y2] = ctr(a.to); const k = a.color || 'g';
-      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy); const ex = x2 - dx / L * .35, ey = y2 - dy / L * .35;
+      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy); if (!L) continue; const ex = x2 - dx / L * .35, ey = y2 - dy / L * .35;
       s += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${cols[k]}" stroke-width="${a.w || .17}" stroke-linecap="round" opacity="${a.op || .8}" marker-end="url(#ah-${k}-${this.el.id})"/>`;
     }
     this.svg.innerHTML = s;
@@ -527,6 +572,33 @@ class Board {
     const r = this.el.getBoundingClientRect(); const c = Math.floor((x - r.left) / (r.width / 8)), rw = Math.floor((y - r.top) / (r.height / 8));
     if (c < 0 || c > 7 || rw < 0 || rw > 7) return null; return this.sqName(rw * 8 + c);
   }
+  _rightDown(e) {
+    // Chess.com-style: right-click drag draws an arrow, right-click a square highlights it.
+    // (On a Mac trackpad, two-finger click / Ctrl-click also arrives as button 2.)
+    // Shift = red arrow, Alt/Option = blue arrow, otherwise green. Drawing the same arrow
+    // again removes it. Arrows clear on the next move / board set (see set()).
+    this.sel = null; this.dests = []; if (this.premove) { this.premove = null; this.onPremove && this.onPremove(null); } this.render();
+    const from = this._sqAt(e.clientX, e.clientY); if (!from) return;
+    const color = e.shiftKey ? 'r' : (e.altKey ? 'b' : 'g');
+    let to = from;
+    const move = ev => { const sq = this._sqAt(ev.clientX, ev.clientY); if (sq && sq !== to) { to = sq; this._dragArrow = { from, to, color }; this.drawArrows(); } };
+    const up = ev => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel);
+      this._dragArrow = null;
+      const end = this._sqAt(ev.clientX, ev.clientY);
+      if (end && end !== from) {
+        const a = { from, to: end, color };
+        const i = this.user.findIndex(x => x.from === a.from && x.to === a.to && x.color === a.color);
+        if (i >= 0) this.user.splice(i, 1); else this.user.push(a);
+      } else {
+        const i = this.userMarks.indexOf(from);
+        if (i >= 0) this.userMarks.splice(i, 1); else this.userMarks.push(from);
+      }
+      this.render();
+    };
+    const cancel = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); this._dragArrow = null; this.drawArrows(); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', cancel);
+  }
   _legal(from) { try { return new Chess(this.fen).moves({ square: from, verbose: true }).map(m => m.to); } catch (e) { return []; } }
   // squares a piece could go to on your next turn (used for premoves while the opponent is thinking)
   _preDests(from, color) {
@@ -534,7 +606,7 @@ class Board {
   }
   _down(e) {
     e.preventDefault(); // stops Safari from selecting/dragging the piece as text
-    if (e.button === 2) { this.sel = null; this.dests = []; if (this.premove) { this.premove = null; this.onPremove && this.onPremove(null); } this.render(); return; }
+    if (e.button === 2 || (e.ctrlKey && e.button === 0)) { this._rightDown(e); return; }
     if (this.promoEl.classList.contains('on')) return;
     const sq = this._sqAt(e.clientX, e.clientY); if (!sq) return;
     if (this.sel && this.dests.includes(sq)) { this._try(this.sel, sq); return; }
@@ -1079,7 +1151,7 @@ function markPracticed() {
   s.count = s.last === todayStr(new Date(Date.now() - DAY)) ? s.count + 1 : 1; s.last = t; s.best = Math.max(s.best || 0, s.count); Store.data.streak = s; Store.save();
 }
 const Drill = {
-  sel: null, mode: 'learn', order: 'seq', timer: 0, line: null, f: null, pos: 0, failed: false, active: false, stats: { ok: 0, bad: 0, lines: 0 }, waiting: false,
+  sel: null, mode: 'learn', order: 'seq', timer: 0, dailyCap: 36, line: null, f: null, pos: 0, failed: false, active: false, stats: { ok: 0, bad: 0, lines: 0 }, waiting: false,
   file() { return this.f || this.selFiles()[0] || null; },
   selFiles() {
     const F = Store.data.files; const s = this.sel || '';
@@ -1114,7 +1186,7 @@ const Drill = {
         <div style="margin-top:10px"><div id="dr-prog"></div><div class="small muted" id="dr-progt" style="margin-top:4px"></div></div>
       </div>
       <div class="card"><div id="dr-from" class="dr-from" style="display:none"></div><div class="status" id="dr-status">Pick what to drill and press Start.</div><div class="prog" id="dr-tbar" style="margin-top:8px;display:none"><div style="background:var(--inacc)"></div></div><div id="dr-msg" class="small muted" style="margin-top:4px"></div><div id="dr-note"></div></div>
-      <div class="card small muted">How it works: the app plays your opponent's moves from your files; you play yours. Moves you get right come back less often (spaced repetition); misses come back right away. Any move in your file counts as correct. <b>📅 Daily review</b> collects everything due today from all your files — do it daily to keep your 🔥 streak. Lines marked "Must know" in Repertoire come up 3× as often, "Rare" ones less.</div>
+      <div class="card small muted">How it works: the app plays your opponent's moves from your files; you play yours. Moves you get right come back less often (spaced repetition); misses come back right away. Any move in your file counts as correct. <b>📅 Daily review</b> collects the most urgent moves due today (up to 36 a day) from all your files — do it daily to keep your 🔥 streak. Lines marked "Must know" in Repertoire come up 3× as often, "Rare" ones less.</div>
     </div>`;
     this.board = new Board($('#drill-board'), { onMove: u => this.onUser(u), movable: () => this.active && !this.waiting && this.view == null });
     $('#drill-nav').innerHTML = `<button data-a="start" title="First move of the line">⏮</button><button data-a="back" title="Previous move (←)">◀</button><button data-a="fwd" title="Next move (→)">▶</button><button data-a="end" title="Back to where you are (↓)">⏭</button><button data-a="flip" title="Flip board">⇅</button>`;
@@ -1132,7 +1204,7 @@ const Drill = {
       const exp = this.f.tree.nodes[this.line[this.pos + 1]];
       $('#dr-msg').innerHTML = this.hl >= 2 ? `Your file plays <b>${esc(exp.san)}</b>.` : `Hint: it's a <b>${pieceOf(exp.san)}</b> move (highlighted). Press Hint again to see the move.`;
     };
-    $('#dr-skip').onclick = () => { if (this.active) { (this.done ||= new Set()).add(this.f.id + ':' + this.line[this.line.length - 1]); this.completed = false; this.nextLine(); } };
+    $('#dr-skip').onclick = () => { if (this.active) { (this.done ||= new Set()).add(this.f.id + ':' + fenKey(this.f.tree.nodes[this.line[this.line.length - 1]].fen)); this.completed = false; this.nextLine(); } };
     $('#dr-opts').onclick = e => { const b = e.target.closest('[data-sel]'); if (!b) return; this.sel = b.dataset.sel; this.stop(); this.f = null; this.showFrom(); this.renderPick(); this.renderProg(); const f = this.file(); this.board.setOrientation(f?.color || 'w'); this.board.set(START); $('#dr-status').textContent = 'Press Start.'; $('#dr-msg').textContent = ''; };
     $$('input[name=drm]').forEach(r => r.onchange = () => { this.mode = r.value; });
     $$('input[name=dro]').forEach(r => r.onchange = () => { this.order = r.value; });
@@ -1167,7 +1239,7 @@ const Drill = {
     if (!F.length) { this.sel = null; }
     else {
       const due = F.reduce((a, f) => a + drillStats(f).reviewDue, 0);
-      opts.push({ v: 'daily', ic: '📅', t: 'Daily review', d: `everything due today · ${due} move${due === 1 ? '' : 's'}` });
+      opts.push({ v: 'daily', ic: '📅', t: 'Daily review', d: `up to ${this.dailyCap} today · ${due} due` });
       const nbAll = Notebook.list().filter(x => !x.mastered).length; if (nbAll || this.sel === 'notebook') opts.push({ v: 'notebook', ic: '📓', t: 'Mistake notebook', d: `${Notebook.due().length} due of ${nbAll} position${nbAll === 1 ? '' : 's'}` });
       if (Store.data.games.length && !GameMoves.ready()) { opts.push({ v: 'games', ic: '📉', t: 'Left prep in lost games', d: 'checking your games…' }); GameMoves.warm().then(() => { if (Cur === 'drill' && !this.active) this.onShow(); }); }
       else if (Store.data.games.length) { const gd = this.gameDevs(); const ng = new Set([...gd.values()].flatMap(d => d.games.map(x => x.id))).size; opts.push({ v: 'games', ic: '📉', t: 'Left prep in lost games', d: `${gd.size} position${gd.size === 1 ? '' : 's'} · ${ng} game${ng === 1 ? '' : 's'}` }); }
@@ -1210,17 +1282,18 @@ const Drill = {
   items() {
     const out = [];
     if (this.sel === 'scout') return Scout.items();
+    const seenIt = new Set();
     if (this.sel === 'games') {
       for (const d of this.gameDevs().values()) {
         const f = d.f; const sid = fileStart(f); const toP = pathTo(f.tree, d.pid).map(n => n.id);
         let pre = toP.indexOf(sid); if (pre < 0) pre = 0;
-        for (const e of d.expect) for (const l of allLines(f.tree, e)) out.push({ f, l: [...toP, ...l], pre, gw: d.games.length, dev: d });
+        for (const e of d.expect) for (const l of allLines(f.tree, e)) { const it = { f, l: [...toP, ...l], pre, gw: d.games.length, dev: d }; if (!seenIt.has(lineKey(f, it.l))) { seenIt.add(lineKey(f, it.l)); out.push(it); } }
       }
       return out;
     }
     for (const f of this.selFiles()) {
       const sid = fileStart(f); const prefix = pathTo(f.tree, sid).map(n => n.id).slice(0, -1);
-      for (const l of drillLines(f.tree, sid)) { const full = [...prefix, ...l]; if (userNodesOfLine(f, full, prefix.length).length) out.push({ f, l: full, pre: prefix.length }); }
+      for (const l of drillLines(f.tree, sid)) { const full = [...prefix, ...l]; if (userNodesOfLine(f, full, prefix.length).length && !seenIt.has(lineKey(f, full))) { seenIt.add(lineKey(f, full)); out.push({ f, l: full, pre: prefix.length }); } }
     }
     return out;
   },
@@ -1231,15 +1304,15 @@ const Drill = {
     const score = x => srsOf(x).reduce((a, s) => a + (!s ? 3 : s.due <= now ? 2 + (s.box === 0 ? 2 : 0) : 0), 0);
     const w = x => (PRIO_W[effPrio(x.f.tree, x.l[x.l.length - 1])] || 1) * (x.gw ? 1 + x.gw : 1);
     if (this.sel === 'games' && !lines.length) return 'games-none';
-    if (this.sel === 'daily') { lines = lines.filter(x => srsOf(x).some(s => s && s.due <= now)); if (!lines.length) return 'daily-done'; }
+    if (this.sel === 'daily') { lines = lines.filter(x => srsOf(x).some(s => s && s.due <= now)); if (!lines.length) return 'daily-done'; lines = lines.sort((a, b) => score(b) - score(a)).slice(0, this.dailyCap); } // a few dozen a day, most urgent first — the rest rolls to tomorrow
     if (this.mode === 'weak') { const wk = lines.filter(x => userNodesOfLine(x.f, x.l, x.pre).some(id => { const nd = x.f.tree.nodes[id]; const st = moveStatus(nd); return st === 'red' || (st === 'yellow' && nd.srs?.lapses); })); if (!wk.length) return 'none'; lines = wk; }
-    const same = (a, b) => a && b && a.f === b.f && a.l.length === b.l.length && a.l.every((v, i) => v === b.l[i]);
+    const same = (a, b) => a && b && a.f === b.f && lineKey(a.f, a.l) === lineKey(b.f, b.l);
     const cur = this.line ? { f: this.f, l: this.line } : null;
     const scored = lines.map(x => ({ ...x, s: (score(x) + Math.random() * 1.5) * w(x) }));
     // every line once per round: lines already done this session wait until the round is over —
     // except lines with a move you just missed, which come back (once) until you get it right
     this.done ||= new Set();
-    const key = x => x.f.id + ':' + x.l[x.l.length - 1];
+    const key = x => x.f.id + ':' + fenKey(x.f.tree.nodes[x.l[x.l.length - 1]].fen);
     const missDue = x => srsOf(x).some(s => s && s.box === 0 && s.lapses > 0 && s.due <= now);
     const fresh = arr => arr.filter(x => !this.done.has(key(x)) || missDue(x));
     const notCur = arr => arr.filter(x => !same(x, cur) && !same(x, prev));
@@ -1260,7 +1333,7 @@ const Drill = {
     const due = fresh(notCur(scored.filter(x => x.s >= 2)));
     const use = due.length ? due : roundPool(scored);
     if (prev) {
-      const lcp = x => { if (x.f !== prev.f) return 0; let i = 0; while (i < x.l.length && i < prev.l.length && x.l[i] === prev.l[i]) i++; return i; };
+      const lcp = x => { if (x.f !== prev.f) return 0; let i = 0; while (i < x.l.length && i < prev.l.length && fenKey(x.f.tree.nodes[x.l[i]].fen) === fenKey(prev.f.tree.nodes[prev.l[i]].fen)) i++; return i; };
       const best = Math.max(...use.map(lcp));
       if (best > 0) { const near = use.filter(x => lcp(x) === best); near.sort((a, b) => b.s - a.s); return near[0].s > near[near.length - 1].s ? near.filter(x => x.s === near[0].s)[Math.floor(Math.random() * near.filter(x => x.s === near[0].s).length)] : near[Math.floor(Math.random() * near.length)]; }
     }
@@ -1290,7 +1363,7 @@ const Drill = {
     let pos = l.indexOf(fileStart(f)); if (pos < 0) pos = 0;
     let resumed = false;
     if (prev && prev.f === f) {
-      let L = 0; while (L < l.length && L < prev.l.length && l[L] === prev.l[L]) L++;
+      let L = 0; while (L < l.length && L < prev.l.length && fenKey(f.tree.nodes[l[L]].fen) === fenKey(prev.f.tree.nodes[prev.l[L]].fen)) L++;
       const branch = L - 1;
       const now = Date.now();
       const pendingMiss = l.slice(pos + 1, branch + 1).some(id => { const nd = f.tree.nodes[id]; return moverColor(f.tree, nd) === f.color && nd.srs && nd.srs.box === 0 && nd.srs.lapses > 0 && nd.srs.due <= now; });
@@ -1335,7 +1408,7 @@ const Drill = {
     if (moverColor(f.tree, exp) !== f.color) return;
     if (this.mode !== 'learn' && this.hl < 2) { this.showHintLevel(); return; }
     if (this.mode === 'learn' || this.failed) {
-      const kids = n.children.map(c => f.tree.nodes[c]).filter(k => moverColor(f.tree, k) === f.color);
+      const kids = effNode(f.tree, n).children.map(c => f.tree.nodes[c]).filter(k => moverColor(f.tree, k) === f.color);
       this.board.setArrows((this.mode === 'learn' ? kids : [exp]).map(k => ({ from: k.uci.slice(0, 2), to: k.uci.slice(2, 4), color: k === exp ? 'b' : 'y', op: .7 })));
     }
   },
@@ -1363,7 +1436,7 @@ const Drill = {
         this.clearTimer();
         if (!this.active || this.pos !== pos || this.line !== line || this.waiting) return;
         const exp = this.f.tree.nodes[this.line[this.pos + 1]];
-        if (!this.failed) { this._grade(exp, false); this.stats.bad++; const n0 = this.cur(); const kids = n0.children.map(c => this.f.tree.nodes[c]).filter(k => moverColor(this.f.tree, k) === this.f.color); Notebook.add({ fen: n0.fen, color: this.f.color, answers: kids.map(k => k.uci), answerSans: kids.map(k => k.san), src: 'drill', from: this.f.name, played: '(ran out of time)' }); }
+        if (!this.failed) { this._grade(exp, false); this.stats.bad++; const n0 = this.cur(); const kids = effNode(this.f.tree, n0).children.map(c => this.f.tree.nodes[c]).filter(k => moverColor(this.f.tree, k) === this.f.color); const ans0 = kids.length ? kids : [exp]; Notebook.add({ fen: n0.fen, color: this.f.color, answers: ans0.map(k => k.uci), answerSans: ans0.map(k => k.san), src: 'drill', from: this.f.name, played: '(ran out of time)' }); }
         this.fails.add(this.pos); this.failed = true; this.hl = 2; this.board.setMarks([]); Sound.play('bad');
         $('#dr-status').innerHTML = `<span class="big-bad">⏱ Time's up</span>`;
         $('#dr-msg').innerHTML = `Your file plays <b>${esc(exp.san)}</b> here — play it to continue.`;
@@ -1374,7 +1447,7 @@ const Drill = {
   async step() {
     const f = this.f; const t = f.tree;
     if (this.pos >= this.line.length - 1) {
-      this.stats.lines++; this.completed = true; (this.done ||= new Set()).add(this.f.id + ':' + this.line[this.line.length - 1]); (this.recent ||= []).push(this.f.id + ':' + this.line[this.line.length - 1]); if (this.recent.length > 10) this.recent.shift(); markPracticed(); this.renderProg();
+      this.stats.lines++; this.completed = true; (this.done ||= new Set()).add(this.f.id + ':' + fenKey(this.f.tree.nodes[this.line[this.line.length - 1]].fen)); (this.recent ||= []).push(this.f.id + ':' + fenKey(this.f.tree.nodes[this.line[this.line.length - 1]].fen)); if (this.recent.length > 10) this.recent.shift(); markPracticed(); this.renderProg();
       $('#dr-status').innerHTML = '<span class="big-ok">✓ Line complete</span>';
       $('#dr-msg').textContent = 'Next line in a moment…'; this.waiting = true;
       const myLine = this.line;
@@ -1404,7 +1477,7 @@ const Drill = {
     if (!this.active) return;
     const f = this.f; const n = this.cur();
     if (!show) { this.board.setArrows([]); return; }
-    const kids = n.children.map(c => f.tree.nodes[c]).filter(k => moverColor(f.tree, k) === f.color);
+    const kids = effNode(f.tree, n).children.map(c => f.tree.nodes[c]).filter(k => moverColor(f.tree, k) === f.color);
     const exp = f.tree.nodes[this.line[this.pos + 1]];
     this.board.setArrows(kids.map(k => ({ from: k.uci.slice(0, 2), to: k.uci.slice(2, 4), color: k === exp ? 'b' : 'y', op: .7 })));
     if (this.mode !== 'learn') { this.failed = true; (this.fails ||= new Set()).add(this.pos); }
@@ -1414,7 +1487,9 @@ const Drill = {
     if (!this.active || this.waiting) return;
     const f = this.f; const t = f.tree; const n = this.cur();
     const m = tryMove(n.fen, uci); if (!m) return;
-    const kid = n.children.map(c => t.nodes[c]).find(k => k.uci === m.uci);
+    // a transposed leaf has no children of its own: the correct move lives on its twin
+    const eff = effNode(t, n);
+    const kid = eff.children.map(c => t.nodes[c]).find(k => k.uci === m.uci);
     this.clearTimer();
     if (kid) {
       this._grade(kid, !this.failed);
@@ -1428,8 +1503,9 @@ const Drill = {
       const exp = t.nodes[this.line[this.pos + 1]];
       if (!this.failed) {
         this._grade(exp, false); this.stats.bad++;
-        const kids = n.children.map(c => t.nodes[c]).filter(k => moverColor(t, k) === f.color);
-        Notebook.add({ fen: n.fen, color: f.color, answers: kids.map(k => k.uci), answerSans: kids.map(k => k.san), src: 'drill', from: f.name, played: m.san });
+        const kids = eff.children.map(c => t.nodes[c]).filter(k => moverColor(t, k) === f.color);
+        const ans = kids.length ? kids : [exp]; // never create a notebook entry with no answers
+        Notebook.add({ fen: n.fen, color: f.color, answers: ans.map(k => k.uci), answerSans: ans.map(k => k.san), src: 'drill', from: f.name, played: m.san });
       }
       (this.fails ||= new Set()).add(this.pos);
       this.failed = true; Sound.play('bad');
@@ -2055,8 +2131,17 @@ const Ana = {
     else if (P.status === 'opp') h = `<div class="fb inaccuracy"><div class="t">📖 Your opponent left your prep at ${num} ${esc(P.played)}</div><div class="small">You followed your file for ${cnt}. You had prepared <b>${P.expected.map(esc).join(' / ')}</b>. <button class="small" data-pj="dev">Show me</button></div></div>`;
     else if (P.status === 'end') h = `<div class="fb good"><div class="t">📖 You followed your prep to the end of the line (${cnt})</div><div class="small">${P.body}</div></div>`;
     else if (P.status === 'full') h = `<div class="fb best"><div class="t">📖 The whole game stayed inside your prep</div></div>`;
+    if (P.status === 'dev') {
+      const key = fenKey(P.fen) + '|' + P.color;
+      const inNb = (Store.data.notebook || []).some(x => fenKey(x.fen) === fenKey(P.fen) && x.color === P.color);
+      if ((Store.data.dismissedPrep || []).includes(key)) { /* dismissed — don't suggest again */ }
+      else if (inNb) h += `<div class="small muted" style="margin-top:6px">📓 Already in your Notebook.</div>`;
+      else h += `<div class="fb info" style="margin-top:8px"><div class="t">📓 Add this missed prep to your Notebook?</div><div class="small">After ${esc(P.played)}, your file plays <b>${P.expected.map(esc).join(' / ')}</b> — preview it on the board with “Show me” first. Only added if you tap Add.</div><div class="row" style="margin-top:6px"><button class="small primary" data-nb-add="1">Add to Notebook</button><button class="small" data-nb-dismiss="1">Dismiss</button></div></div>`;
+    }
     el.innerHTML = h;
     $$('[data-pj]', el).forEach(b => b.onclick = () => { if (P.devId) { this.nodeId = P.devId; this.refresh(); } });
+    const nbAdd = $('[data-nb-add]', el); if (nbAdd) nbAdd.onclick = () => { Notebook.add({ fen: P.fen, color: P.color, answers: P.expectedUci, answerSans: P.expected, src: 'prep', from: P.file, played: P.played }); toast('Added to Notebook 📓'); this.prepBanner(); };
+    const nbDis = $('[data-nb-dismiss]', el); if (nbDis) nbDis.onclick = () => { (Store.data.dismissedPrep ||= []).push(fenKey(P.fen) + '|' + P.color); Store.save(); this.prepBanner(); };
   },
   // blue arrow for the move your repertoire prefers here (main move of each matching file)
   repArrow(n) {
@@ -2136,13 +2221,15 @@ const Games = {
       </div>
       <div class="card" id="gm-weak"><h3>📉 Weak spots — lines that cost you the most points <span class="sp"></span><button class="small primary" id="gm-gdrill">🎯 Drill where I left my prep</button></h3><div id="gm-weakt" class="small muted">No games loaded.</div></div>
       <div class="card"><h3>Your openings <span class="sp"></span><span class="small muted">click a row to filter</span></h3><div id="gm-stats" class="small muted">No games loaded.</div></div>
-      <div class="card"><h3>Games <span class="sp"></span><select id="gm-tc" class="small"><option value="">All time controls</option><option>bullet</option><option>blitz</option><option>rapid</option><option>daily</option></select><button class="small" id="gm-clr" style="display:none">Clear filter</button></h3><div id="gm-list"></div></div>
+      <div class="card"><h3>⭐ Saved games <span class="sp"></span><span class="small muted">tap ★ on any game below to save it here</span></h3><div id="gm-saved" class="small muted">No saved games yet.</div></div>
+      <div class="card"><h3>Games <span class="sp"></span><input type="text" id="gm-q" placeholder="Search opponent…" style="width:170px"><select id="gm-tc" class="small"><option value="">All time controls</option><option>bullet</option><option>blitz</option><option>rapid</option><option>daily</option></select><button class="small" id="gm-clr" style="display:none">Clear filter</button></h3><div id="gm-qres" class="small muted" style="margin-bottom:4px"></div><div id="gm-list"></div></div>
     </div>`;
     $('#gm-user').value = Store.S.chesscomUser; $('#gm-months').value = Store.S.months;
     $('#gm-fetch').onclick = () => this.fetch();
     $('#gm-gdrill').onclick = () => Drill.startGames();
     $('#gm-paste').onclick = () => this.paste();
     $('#gm-tc').onchange = () => this.render();
+    $('#gm-q').oninput = () => this.render();
     $('#gm-clr').onclick = () => { this.filter = null; this.render(); };
     this.render();
   },
@@ -2213,9 +2300,25 @@ const Games = {
     Object.defineProperty(g, '_prepVer', { value: sig, writable: true, enumerable: false, configurable: true });
     return g._prep;
   },
+  oppName(g) { return g.my === 'w' ? g.black : g.white; },
+  toggleSave(id) {
+    const sg = Store.data.savedGames ||= [];
+    const i = sg.findIndex(x => x.id === id);
+    if (i >= 0) { sg.splice(i, 1); toast('Removed from saved games'); }
+    else { const g = Store.data.games.find(x => x.id === id); if (g) { sg.push({ ...g }); toast('Saved ⭐'); } }
+    Store.save(); this.render();
+  },
   render() {
     const tc = $('#gm-tc').value;
+    const q = ($('#gm-q')?.value || '').trim().toLowerCase();
     let games = Store.data.games.filter(g => !tc || g.tc === tc);
+    if (q) games = games.filter(g => (this.oppName(g) || '').toLowerCase().includes(q));
+    const qr = $('#gm-qres');
+    if (qr) {
+      if (q && games.length) { const W = games.filter(g => g.res === 'W').length, D = games.filter(g => g.res === 'D').length, L = games.filter(g => g.res === 'L').length; qr.textContent = `vs “${$('#gm-q').value.trim()}”: ${games.length} game${games.length === 1 ? '' : 's'} · ${W}W / ${D}D / ${L}L`; }
+      else if (q) qr.textContent = `No games against “${$('#gm-q').value.trim()}” in your loaded history.`;
+      else qr.textContent = '';
+    }
     // stats
     // one row per opening family (e.g. "Sicilian Defense: Accelerated Dragon"); ▸ opens its variations
     const groups = new Map();
@@ -2243,6 +2346,7 @@ const Games = {
     const wl = games.length ? weakSpots(games, 10) : []; if (games.length) { $('#gm-weakt').innerHTML = weakHtml(wl, false); wireWeak($('#gm-weakt'), wl); }
     if (this.filter) { const [t, my, ...rest] = this.filter.split('|'); const nm = rest.join('|'); games = games.filter(g => g.my === my && (t === 'F' ? openingFamily(g.opening).fam === nm : g.opening === nm)); }
     $('#gm-clr').style.display = this.filter ? '' : 'none';
+    const savedIds = new Set((Store.data.savedGames || []).map(x => x.id));
     const list = $('#gm-list');
     if (!games.length) { list.innerHTML = '<div class="small muted">Nothing here yet.</div>'; return; }
     const shown = games.slice(0, 200);
@@ -2253,7 +2357,7 @@ const Games = {
       h += `<tr><td class="small">${g.end ? new Date(g.end).toLocaleDateString() : ''}</td><td><span class="pill ${g.my}">${g.my === 'w' ? 'W' : 'B'}</span> ${esc(opp)}</td>
         <td style="font-weight:700;color:${g.res === 'W' ? 'var(--good)' : g.res === 'L' ? 'var(--blun)' : 'var(--muted)'}">${g.res}</td><td class="small" title="${esc(g.opening)}">${esc(openingFamily(g.opening).fam)}</td>
         <td class="small" style="color:${pc}">${p.title}</td>
-        <td style="white-space:nowrap"><button class="small" data-open="${esc(g.id)}">Open</button> <button class="small primary" data-rev="${esc(g.id)}">📊 Game Review</button></td></tr>`;
+        <td style="white-space:nowrap"><button class="small" data-save="${esc(g.id)}" title="Save this game">${savedIds.has(g.id) ? '★' : '☆'}</button> <button class="small" data-open="${esc(g.id)}">Open</button> <button class="small primary" data-rev="${esc(g.id)}">📊 Game Review</button></td></tr>`;
     }
     list.innerHTML = h + '</table></div>' + (games.length > shown.length ? `<div class="small muted">Showing ${shown.length} of ${games.length}.</div>` : '');
     const open = (id, rev) => {
@@ -2266,6 +2370,25 @@ const Games = {
     };
     $$('[data-open]', list).forEach(b => b.onclick = () => open(b.dataset.open, false));
     $$('[data-rev]', list).forEach(b => b.onclick = () => open(b.dataset.rev, true));
+    $$('[data-save]', list).forEach(b => b.onclick = () => this.toggleSave(b.dataset.save));
+    // saved games list (own section, opens the same way as the main list)
+    const sv = $('#gm-saved');
+    if (sv) {
+      const sg = Store.data.savedGames || [];
+      if (!sg.length) sv.innerHTML = 'No saved games yet.';
+      else {
+        let sh = `<div style="max-height:300px;overflow:auto"><table><tr><th>Date</th><th>Opponent</th><th>Res</th><th>Opening</th><th></th></tr>`;
+        for (const g of sg) {
+          sh += `<tr><td class="small">${g.end ? new Date(g.end).toLocaleDateString() : ''}</td><td><span class="pill ${g.my}">${g.my === 'w' ? 'W' : 'B'}</span> ${esc(this.oppName(g))}</td>
+          <td style="font-weight:700">${g.res}</td><td class="small">${esc(openingFamily(g.opening).fam)}</td>
+          <td style="white-space:nowrap"><button class="small" data-sopen="${esc(g.id)}">Open</button> <button class="small primary" data-srev="${esc(g.id)}">📊 Game Review</button> <button class="small" data-unsave="${esc(g.id)}">Remove</button></td></tr>`;
+        }
+        sv.innerHTML = sh + '</table></div>';
+        $$('[data-sopen]', sv).forEach(b => b.onclick = () => { const g = (Store.data.savedGames || []).find(x => x.id === b.dataset.sopen); if (!g) return; try { Ana.loadPgn(g.pgn, g.my); } catch (e) { toast('Could not read this game'); return; } switchView('ana'); Ana.prep(); });
+        $$('[data-srev]', sv).forEach(b => b.onclick = () => { const g = (Store.data.savedGames || []).find(x => x.id === b.dataset.srev); if (!g) return; try { Ana.loadPgn(g.pgn, g.my); } catch (e) { toast('Could not read this game'); return; } switchView('ana'); Ana.prep(); Ana.review({ auto: true, depth: 18 }); });
+        $$('[data-unsave]', sv).forEach(b => b.onclick = () => this.toggleSave(b.dataset.unsave));
+      }
+    }
   },
   onShow() { this.render(); }, onHide() { },
 };
@@ -2300,8 +2423,8 @@ const Library = {
     const v = $('#v-lib');
     v.innerHTML = `<div class="side" style="max-width:1150px;flex:1 1 100%">
       <div class="card"><h3>🤖 AI repertoire builder</h3><div class="row"><div class="small" style="flex:1">Choose any opening — the app builds a complete, editable file from the Lichess database, Stockfish 18 and your own Chess.com games (the replies you actually face, your usual moves, your weak habits).</div><button class="primary" id="lib-build">Build a repertoire</button></div></div>
-      <div class="card"><h3>⭐ Featured repertoire <span class="sp"></span><button class="small primary" id="lib-addall">+ Add all</button></h3><div class="small muted" style="margin:-4px 0 8px">The site's own opening files — new users get these automatically. Add any you're missing.</div><div class="libgrid" id="lib-feat"></div></div>
-      <div class="card"><h3>Starter repertoires <span class="sp"></span><span class="small muted" style="text-transform:none;letter-spacing:0">checked move-by-move with Stockfish 18 · add one, then edit it freely</span></h3><div class="libgrid" id="lib-grid"></div></div>
+      <div class="card"><h3>⭐ Featured repertoire <span class="sp"></span><button class="small primary" id="lib-addall">+ Add all</button></h3><div class="small muted" style="margin:-4px 0 8px">The site's own opening files — yours are at the top, the rest are below to add.</div><div id="lib-feat"></div></div>
+      <div class="card"><h3>Starter repertoires <span class="sp"></span><span class="small muted" style="text-transform:none;letter-spacing:0">checked move-by-move with Stockfish 18 · add one, then edit it freely</span></h3><div id="lib-grid"></div></div>
       <div class="card"><h3>Community files — Lichess studies</h3>
         <div class="small muted" style="margin-bottom:8px">Lichess studies are the public library: thousands of players share opening repertoires there. Import any study as a file, and publish your own files as studies for others.</div>
         <div class="row"><input type="text" id="lib-url" placeholder="Paste a Lichess study link, e.g. https://lichess.org/study/AbCdEfGh" style="flex:1;min-width:260px"><button class="primary" id="lib-imp">Import study</button></div>
@@ -2319,7 +2442,7 @@ const Library = {
     </div>`;
     $('#lib-imp').onclick = () => this.importStudy($('#lib-url').value);
     $('#lib-build').onclick = () => Builder.open();
-    $('#lib-addall').onclick = () => { let n = 0; FEATURED.forEach((F0, i) => { if (!Store.data.files.some(f => f.featId === i)) { this.addFeatured(i, false); n++; } }); Store.save(); this.onShow(); toast(n ? `Added ${n} file${n > 1 ? 's' : ''}` : 'You already have them all'); };
+    $('#lib-addall').onclick = () => { let n = 0; FEATURED.forEach((F0, i) => { if (!Store.data.files.some(f => f.featId === i) && !Store.data.files.some(f => f.name === F0.name && f.color === F0.color)) { this.addFeatured(i, false); n++; } }); Store.save(); this.onShow(); toast(n ? `Added ${n} file${n > 1 ? 's' : ''}` : 'You already have them all'); };
     $('#lib-q').oninput = e => { $('#lib-search').href = 'https://lichess.org/study/search?q=' + encodeURIComponent(e.target.value.trim()); };
     $('#lib-ustud').onclick = () => this.userStudies($('#lib-user').value.trim());
     $('#lib-pub').onclick = () => this.publish();
@@ -2329,21 +2452,28 @@ const Library = {
   },
   pubFile() { const f = Store.data.files.find(x => x.id === $('#lib-pf').value); if (!f) toast('Create or add a file first'); return f; },
   onShow() {
-    $('#lib-feat').innerHTML = FEATURED.map((F0, i) => {
-      const have = Store.data.files.some(f => f.featId === i);
+    // already-added files first, ones you can still add below — never the same file twice
+    const featCard = (F0, i, have) => {
       const t = featuredTree(F0); const lines = allLines(t.tree, t.startId || 'root').length; const st = t.startId ? sanLine(t.tree, pathTo(t.tree, t.startId).slice(1)) : '';
       return `<div class="libcard"><div class="row"><span class="pill ${F0.color}">${F0.color === 'w' ? 'White' : 'Black'}</span><span class="nm">${esc(F0.name)}</span></div>
         <div class="small muted">${st ? 'Starts after ' + esc(st) + ' · ' : ''}${lines} lines</div>${F0.desc ? `<div class="small" style="flex:1">${esc(F0.desc)}</div>` : '<div style="flex:1"></div>'}
-        <div class="row"><button class="small ${have ? '' : 'primary'}" data-feat="${i}">${have ? '✓ Added — add another copy' : '+ Add to my files'}</button></div></div>`;
-    }).join('');
+        <div class="row">${have ? `<button class="small" data-open-feat="${i}">Open</button>` : `<button class="small primary" data-feat="${i}">+ Add to my files</button>`}<button class="small" data-learn-feat="${i}">🎯 Learn</button></div></div>`;
+    };
+    const feat = FEATURED.map((F0, i) => ({ F0, i, have: Store.data.files.some(f => f.featId === i || (f.name === F0.name && f.color === F0.color)) }));
+    const sec = (items, title) => items.length ? `<div class="dr-gl small muted">${title}</div><div class="libgrid">${items.map(x => featCard(x.F0, x.i, x.have)).join('')}</div>` : '';
+    $('#lib-feat').innerHTML = sec(feat.filter(x => x.have), 'Already added — yours') + sec(feat.filter(x => !x.have), 'Add more');
     $$('[data-feat]', $('#lib-feat')).forEach(b => b.onclick = () => { this.addFeatured(+b.dataset.feat, true); });
-    $('#lib-grid').innerHTML = LIBRARY.map(L => {
-      const have = Store.data.files.some(f => f.libId === L.id);
-      return `<div class="libcard"><div class="row"><span class="pill ${L.color}">${L.color === 'w' ? 'White' : 'Black'}</span><span class="nm">${esc(L.name)}</span></div>
+    $$('[data-open-feat]', $('#lib-feat')).forEach(b => b.onclick = () => { const f = Store.data.files.find(x => x.featId === +b.dataset.openFeat) || Store.data.files.find(x => x.name === FEATURED[+b.dataset.openFeat].name && x.color === FEATURED[+b.dataset.openFeat].color); if (!f) return; Rep.fileId = f.id; Rep.nodeId = fileStart(f); switchView('rep'); Rep.renderAll(); });
+    $$('[data-learn-feat]', $('#lib-feat')).forEach(b => b.onclick = () => this.learnFeatured(+b.dataset.learnFeat));
+    const libCard = (L, have) => `<div class="libcard"><div class="row"><span class="pill ${L.color}">${L.color === 'w' ? 'White' : 'Black'}</span><span class="nm">${esc(L.name)}</span></div>
         <div class="small muted">Starts after ${esc(L.start)}</div><div class="small" style="flex:1">${esc(L.desc)}</div>
-        <div class="row"><button class="small ${have ? '' : 'primary'}" data-add="${L.id}">${have ? '✓ Added — add another copy' : '+ Add to my files'}</button></div></div>`;
-    }).join('');
+        <div class="row">${have ? `<button class="small" data-open-lib="${L.id}">Open</button>` : `<button class="small primary" data-add="${L.id}">+ Add to my files</button>`}<button class="small" data-learn-lib="${L.id}">🎯 Learn</button></div></div>`;
+    const libs = LIBRARY.map(L => ({ L, have: Store.data.files.some(f => f.libId === L.id || (f.name === L.name && f.color === L.color)) }));
+    const secL = (items, title) => items.length ? `<div class="dr-gl small muted">${title}</div><div class="libgrid">${items.map(x => libCard(x.L, x.have)).join('')}</div>` : '';
+    $('#lib-grid').innerHTML = secL(libs.filter(x => x.have), 'Already added — yours') + secL(libs.filter(x => !x.have), 'Add more');
     $$('[data-add]', $('#lib-grid')).forEach(b => b.onclick = () => this.addStarter(b.dataset.add));
+    $$('[data-open-lib]', $('#lib-grid')).forEach(b => b.onclick = () => { const f = Store.data.files.find(x => x.libId === b.dataset.openLib) || Store.data.files.find(x => x.name === (LIBRARY.find(y => y.id === b.dataset.openLib) || {}).name && x.color === (LIBRARY.find(y => y.id === b.dataset.openLib) || {}).color); if (!f) return; Rep.fileId = f.id; Rep.nodeId = fileStart(f); switchView('rep'); Rep.renderAll(); });
+    $$('[data-learn-lib]', $('#lib-grid')).forEach(b => b.onclick = () => this.learnStarter(b.dataset.learnLib));
     $('#lib-pf').innerHTML = Store.data.files.map(f => `<option value="${f.id}">${esc(f.name)} (${f.color === 'w' ? 'White' : 'Black'})</option>`).join('') || '<option value="">— no files yet —</option>';
   },
   onHide() { },
@@ -2356,12 +2486,19 @@ const Library = {
     if (open) { Store.save(); Rep.fileId = f.id; Rep.nodeId = fileStart(f); switchView('rep'); Rep.renderAll(); toast(`Added "${F0.name}"`); }
     return f;
   },
-  addStarter(id) {
+  learnFeatured(i) { let f = Store.data.files.find(x => x.featId === i) || Store.data.files.find(x => x.name === FEATURED[i].name && x.color === FEATURED[i].color); if (!f) { f = this.addFeatured(i, false); Store.save(); } this.startLearn(f); },
+  learnStarter(id) { const L = LIBRARY.find(x => x.id === id); let f = Store.data.files.find(x => x.libId === id) || (L && Store.data.files.find(x => x.name === L.name && x.color === L.color)); if (!f) f = this.addStarter(id, true); this.startLearn(f); },
+  startLearn(f) {
+    Drill.mode = 'learn'; const r = document.querySelector('input[name=drm][value=learn]'); if (r) r.checked = true;
+    Drill.selectFile(f.id); switchView('drill'); Drill.start(); toast(`Learning ${f.name} — the move is shown first, in small chunks`);
+  },
+  addStarter(id, quiet) {
     const L = LIBRARY.find(x => x.id === id);
     const f = { id: uid(), name: L.name, color: L.color, desc: L.desc, created: Date.now(), tree: newTree(), libId: id };
     importPgnIntoTree(f.tree, L.pgn, 'root', true);
     f.startId = followMoves(f.tree, L.start);
     Store.data.files.push(f); Store.save();
+    if (quiet) return f;
     Rep.fileId = f.id; Rep.nodeId = fileStart(f); switchView('rep'); Rep.renderAll();
     toast(`Added "${L.name}" — ${drillStats(f).lines} lines`);
   },
@@ -2456,7 +2593,7 @@ function fileSig(f) {
   return h.toString(36) + '.' + s.length.toString(36);
 }
 // fingerprints of earlier published versions of each featured file (so copies people never edited can be updated)
-const FEAT_PREV = {"0":["1w5asvm.uj"],"1":["1vr5h44.xy"],"2":["lois9q.tv"],"3":["latlv6.cc"],"4":["156zxu2.10u","1jtdw75.1q6"],"5":["z763fa.ov"],"6":["17cjins.px"],"7":["iihacx.bv"],"8":["gy15b7.fb"],"9":["zl2dov.9y"],"10":["1vznx87.et","1jlnlj6.f1"],"11":["hcik9c.fr"],"12":["om4wgx.d1"]};
+const FEAT_PREV = {"0":["1w5asvm.uj"],"1":["1vr5h44.xy"],"2":["lois9q.tv"],"3":["latlv6.cc","16surfb.cc"],"4":["156zxu2.10u","1jtdw75.1q6"],"5":["z763fa.ov"],"6":["17cjins.px"],"7":["iihacx.bv"],"8":["gy15b7.fb"],"9":["zl2dov.9y"],"10":["1vznx87.et","1jlnlj6.f1","1by9ht0.il"],"11":["hcik9c.fr"],"12":["om4wgx.d1"],"13":["wvsv3j.u9"],"14":["1o5ducc.1ml"]};
 // keep featured files up to date for people who already have them: replace unedited copies (drill progress kept), add newly published files
 function syncFeatured() {
   const D = Store.data; let upd = 0, add = 0;
@@ -2474,7 +2611,7 @@ function syncFeatured() {
     for (const n of Object.values(t.tree.nodes)) { const sv = prog.get(pk(t.tree, n.id)); if (sv) n.srs = sv; }
     f.tree = t.tree; f.name = F0.name; f.desc = F0.desc; if (t.startId) f.startId = t.startId; else delete f.startId; f.featSig = want; upd++;
   }
-  for (let i = D.featSeen; i < FEATURED.length; i++) if (!D.files.some(f => f.featId === i)) { Library.addFeatured(i, false); add++; }
+  for (let i = D.featSeen; i < FEATURED.length; i++) if (!D.files.some(f => f.featId === i) && !D.files.some(f => f.name === FEATURED[i].name && f.color === FEATURED[i].color)) { Library.addFeatured(i, false); add++; }
   D.featSeen = FEATURED.length;
   if (upd || add) { Store.save(); setTimeout(() => toast(`📚 Featured repertoire updated${upd ? ` — ${upd} file${upd > 1 ? 's' : ''} refreshed` : ''}${add ? `${upd ? ',' : ' —'} ${add} new file${add > 1 ? 's' : ''} added` : ''}. Files you edited were left alone.`, 6000), 800); }
   else Store.save();
@@ -2998,7 +3135,7 @@ const HOWTO = [
   ['♟ My Games (Chess.com)', `Enter your username and fetch games (up to all time). You'll see your score per opening, a <b>Weak spots</b> report (lines you score 45% or less in, with 🤖 Build file buttons), and for every game where it left your prep. New games sync automatically when the app opens. In the explorer, choose <b>My Chess.com games</b> to see what you and your opponents play, filtered by time control and period.`],
   ['📚 Library &amp; sharing', `Featured files come with the site; starter files cover popular openings. Import any public <b>Lichess study</b> by link, browse a Lichess user's studies, or <b>publish</b> your file to a study you created (token with Study permission needed). Copy/Download PGN to share a file directly.`],
   ['💾 Backups &amp; other devices', `Everything is stored in this browser only. <b>⚙ Settings → Download backup</b> saves your files, progress, notebook and streak. To use another device or browser, open the site there and <b>Restore</b> the backup (or drag the file onto the page). Back up regularly — clearing browser data deletes your progress.`],
-  ['⚙ Settings &amp; shortcuts', `Lichess token, explorer ratings/speeds, Chess.com username, board theme, piece style, sounds (🔊 in the top bar), engine depths, notes box. Keys: ← → step through moves, ↑/↓ start/end, <b>f</b> flips the board. Type moves in the box under any board.`],
+  ['⚙ Settings &amp; shortcuts', `Lichess token, explorer ratings/speeds, Chess.com username, board theme, piece style, sounds (🔊 in the top bar), engine depths, notes box. Keys: ← → step through moves, ↑/↓ start/end, <b>f</b> flips the board. Type moves in the box under any board. <b>Arrows:</b> right-click and drag on any board to draw an arrow (Shift = red, Alt/Option = blue); right-click a square to highlight it; draw the same arrow again to remove it. Arrows clear when you move.`],
 ];
 
 // ===================================================================
@@ -3073,6 +3210,7 @@ function openSettings() {
       <li>Copy the token (starts with <code>lip_</code>) and paste it here.</li></ol>
       <span class="muted">It's stored only in this browser.</span></div>
     <label>Lichess token</label><input type="password" id="st-tok" value="${esc(S.lichessToken)}" placeholder="lip_…">
+    <div class="row" style="margin-top:6px"><button class="small primary" id="st-li">🔗 Connect Lichess</button><span class="small muted" id="st-li-st">${S.lichessToken ? 'Connected — token saved' : 'Or connect with one click instead of pasting a token'}</span></div>
     <label>Explorer: player ratings (Lichess database)</label>
     <div class="row">${[400, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500].map(r => `<label class="small"><input type="checkbox" class="st-r" value="${r}" ${S.ratings.includes(r) ? 'checked' : ''}> ${r}+</label>`).join('')}</div>
     <label>Explorer: speeds</label>
@@ -3090,7 +3228,7 @@ function openSettings() {
     <select id="st-dep"><option value="fast" ${S.depth === 'fast' ? 'selected' : ''}>Fast — depth 16 (~0.2 s/move)</option><option value="normal" ${S.depth === 'normal' ? 'selected' : ''}>Accurate — depth 20 (~0.5–1.5 s/move)</option><option value="deep" ${S.depth === 'deep' ? 'selected' : ''}>Deep — depth 24 (~2–5 s/move)</option><option value="max" ${S.depth === 'max' ? 'selected' : ''}>Maximum — depth 28 (~10 s+/move)</option></select>
     <label>Chess.com username</label><input type="text" id="st-cc" value="${esc(S.chesscomUser)}">
     <h3 style="margin:16px 0 4px;font-size:13px;color:var(--muted)">BACKUP</h3>
-    <div class="small muted">Everything lives in this browser. To use it on another device (iPad, phone, another computer): <b>Download backup</b> → save it to iCloud Drive or Google Drive → on the other device open the app and <b>Restore</b> it (or just drag the file onto the page). Backups include files, drill progress, notebook and streak.</div>
+    <div class="small muted">Everything lives in this browser. To use it on another device (iPad, phone, another computer): <b>Download backup</b> → save it to iCloud Drive or Google Drive → on the other device open the app and <b>Restore</b> it (or just drag the file onto the page). Backups include files, drill progress, notebook, saved games and streak.</div>
     <div class="row" style="margin-top:6px"><button class="small" id="st-bk">⬇ Download backup</button><button class="small" id="st-cp">Copy backup</button><label class="small">Restore: <input type="file" id="st-rs" accept=".json"></label></div>`,
     [{ label: 'Cancel' }, {
       label: 'Save', cls: 'primary', onClick: box => {
@@ -3100,6 +3238,7 @@ function openSettings() {
         exCache.clear(); Store.save(); toast('Settings saved'); Views[Cur].onShow?.();
       }
     }]);
+  $('#st-li').onclick = () => lichessConnect();
   $('#st-bk').onclick = () => saveBackup();
   $('#st-cp').onclick = () => copyText(backupJson());
   $('#st-rs').onchange = async e => { const f = e.target.files[0]; if (!f) return; if (await restoreBackup(await f.text())) $('#modal').classList.remove('on'); };
@@ -3107,7 +3246,7 @@ function openSettings() {
 // ---- backups: the way to move everything (files, drill progress, notebook, streak) between devices ----
 function backupJson() {
   const D = Store.data;
-  return JSON.stringify({ app: 'OpeningLab', v: 2, saved: new Date().toISOString(), files: D.files, notebook: D.notebook || [], progress: D.progress || {}, streak: D.streak || null, settings: { ...Store.S, lichessToken: '' } });
+  return JSON.stringify({ app: 'OpeningLab', v: 2, saved: new Date().toISOString(), files: D.files, notebook: D.notebook || [], savedGames: D.savedGames || [], dismissedPrep: D.dismissedPrep || [], progress: D.progress || {}, streak: D.streak || null, settings: { ...Store.S, lichessToken: '' } });
 }
 function saveBackup() {
   download(`opening-lab-backup-${todayStr()}.json`, backupJson(), 'application/json');
@@ -3116,7 +3255,7 @@ function saveBackup() {
 }
 async function restoreBackup(text) {
   let j; try { j = JSON.parse(text); if (j.app !== 'OpeningLab' || !Array.isArray(j.files)) throw 0; } catch (e) { toast('That is not an Opening Lab backup file'); return false; }
-  const ok = await modal('Restore backup', `<p>Backup from <b>${esc(new Date(j.saved).toLocaleString())}</b>: ${j.files.length} files${j.notebook?.length ? `, ${j.notebook.length} notebook positions` : ''}.</p>
+  const ok = await modal('Restore backup', `<p>Backup from <b>${esc(new Date(j.saved).toLocaleString())}</b>: ${j.files.length} files${j.notebook?.length ? `, ${j.notebook.length} notebook positions` : ''}${j.savedGames?.length ? `, ${j.savedGames.length} saved games` : ''}.</p>
     <p class="small muted">Files that exist in both places are replaced by the backup's version (including drill progress). Files only on this device are kept. Notebook, progress history and streak are merged.</p>`,
     [{ label: 'Cancel', value: 0 }, { label: 'Restore', cls: 'primary', value: 1 }]);
   if (!ok) return false;
@@ -3126,6 +3265,8 @@ async function restoreBackup(text) {
   const untouched = f => f.featId != null && !Object.values(f.tree.nodes).some(nd => nd.srs);
   D.files = D.files.filter(f => !(untouched(f) && !j.files.some(x => x.id === f.id) && j.files.some(x => x.name === f.name && x.color === f.color)));
   const nb = D.notebook ||= []; for (const e of j.notebook || []) { const i = nb.findIndex(y => y.id === e.id); if (i >= 0) { if ((e.due || 0) > (nb[i].due || 0)) nb[i] = e; } else nb.push(e); }
+  const sg = D.savedGames ||= []; for (const e of j.savedGames || []) { if (!sg.some(y => y.id === e.id)) sg.push(e); }
+  const dp = D.dismissedPrep ||= []; for (const k of j.dismissedPrep || []) { if (!dp.includes(k)) dp.push(k); }
   const P = D.progress ||= {}; for (const [d, e] of Object.entries(j.progress || {})) { const c = P[d]; if (!c) P[d] = e; else { c.ok = Math.max(c.ok, e.ok); c.bad = Math.max(c.bad, e.bad); c.files = { ...e.files, ...c.files }; } }
   if (j.streak && (!D.streak || (j.streak.last || '') > (D.streak.last || ''))) D.streak = j.streak;
   D.seeded = true; Store.save(); toast(`Restored ${n} files`); Rep.fileId = D.files[0]?.id; Views[Cur].onShow?.();
@@ -3313,6 +3454,7 @@ $('#btn-sound').onclick = () => { Store.S.sound = Store.S.sound === false; Store
 $('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') $('#modal').classList.remove('on'); });
 
 Store.load();
+lichessCallback();
 if (!Store.data.seeded) {
   if (!Store.data.files.length) FEATURED.forEach((F0, i) => Library.addFeatured(i, false));
   Store.data.seeded = true; Store.data.featSeen = FEATURED.length; Store.save();

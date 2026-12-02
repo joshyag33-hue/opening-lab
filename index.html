@@ -6,40 +6,41 @@
 <title>Opening Lab — Chess Opening Trainer</title>
 <style>
 :root{
-  --bg:#16181d; --panel:#1f232b; --panel2:#262b35; --line:#323846; --text:#e6e8ee; --muted:#9aa3b5;
-  --accent:#6aa9ff; --good:#5cc98a; --ok:#9bd36a; --inacc:#f0c050; --mist:#f08c3c; --blun:#ef5a5a;
+  --bg:#14161c; --panel:#1e222c; --panel2:#272d3b; --line:#363e50; --text:#e9ebf2; --muted:#a3adc2;
+  --accent:#7ab3ff; --good:#5cc98a; --ok:#9bd36a; --inacc:#f0c050; --mist:#f08c3c; --blun:#ef5a5a;
   --light:#ebd8b7; --dark:#ae8a68; --sel:rgba(255,235,90,.55); --last:rgba(205,210,90,.45);
   --bs:min(600px, calc(100vw - 48px), calc(100vh - 150px));
 }
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+html,body{margin:0;background:radial-gradient(1200px 620px at 50% -10%,#1d2334 0%,var(--bg) 62%);background-color:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button,select,input,textarea{font:inherit;color:inherit}
-button{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 11px;cursor:pointer}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;transition:background .12s,border-color .12s,filter .12s}
 button:hover{border-color:#4a5366;background:#2d3340}
-button.primary{background:var(--accent);border-color:var(--accent);color:#0c1220;font-weight:600}
+button.primary{background:var(--accent);border-color:var(--accent);color:#0c1220;font-weight:700;box-shadow:0 2px 10px rgba(122,179,255,.28)}
 button.primary:hover{filter:brightness(1.08)}
 button.danger{color:#ff8e8e}
 button.small{padding:3px 8px;font-size:12.5px}
 button:disabled{opacity:.45;cursor:default}
-select,input[type=text],input[type=password],input[type=number],textarea{background:#12151a;border:1px solid var(--line);border-radius:7px;padding:6px 9px}
+select,input[type=text],input[type=password],input[type=number],textarea{background:#171b23;border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+select:focus,input:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(122,179,255,.22)}
 textarea{width:100%;resize:vertical}
 a{color:var(--accent)}
-header{display:flex;align-items:center;gap:18px;padding:10px 20px;border-bottom:1px solid var(--line);background:#1a1d23;position:sticky;top:0;z-index:20}
-.logo{font-weight:700;font-size:17px;letter-spacing:.3px;white-space:nowrap}
+header{display:flex;align-items:center;gap:18px;padding:11px 22px;border-bottom:1px solid var(--line);background:linear-gradient(#20242f,#1a1e27);position:sticky;top:0;z-index:20;box-shadow:0 2px 14px rgba(0,0,0,.28)}
+.logo{font-weight:800;font-size:18px;letter-spacing:.4px;white-space:nowrap}
 .logo span{color:var(--accent)}
 nav{display:flex;gap:4px;flex-wrap:wrap}
 nav button{background:none;border:none;color:var(--muted);padding:7px 12px;border-radius:7px}
-nav button.on{background:var(--panel2);color:var(--text)}
+nav button.on{background:#2b3547;color:var(--text);box-shadow:inset 0 0 0 1px rgba(122,179,255,.35)}
 header .sp{flex:1}
-main{padding:16px 20px}
+main{padding:18px 22px}
 .view{display:none;gap:22px;align-items:flex-start}
 .view.on{display:flex;flex-wrap:wrap}
 .boardcol{flex:0 0 auto;position:sticky;top:72px;align-self:flex-start;z-index:5;will-change:transform}
 .board{contain:layout paint}
 .bwrap{display:flex;gap:8px}
 .side{flex:1 1 360px;min-width:320px;max-width:760px;display:flex;flex-direction:column;gap:12px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:12px 14px}
-.card h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);font-weight:600;display:flex;align-items:center;gap:8px}
+.card{background:linear-gradient(var(--panel),var(--panel) 100%);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 1px 3px rgba(0,0,0,.28)}
+.card h3{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);font-weight:700;display:flex;align-items:center;gap:8px}
 .card h3 .sp{flex:1}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .muted{color:var(--muted)}
@@ -50,7 +51,7 @@ main{padding:16px 20px}
 .navbar button{min-width:42px}
 
 /* board */
-.board{-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;position:relative;width:var(--bs);height:var(--bs);display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);border-radius:6px;overflow:hidden;user-select:none;touch-action:none;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+.board{-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;position:relative;width:var(--bs);height:var(--bs);display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);border-radius:10px;overflow:hidden;user-select:none;touch-action:none;box-shadow:0 12px 34px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.06)}
 .sq{position:relative;display:flex;align-items:center;justify-content:center}
 .sq.l{background:var(--light)}.sq.d{background:var(--dark)}
 .sq.last::before,.sq.selx::before,.sq.chk::before{content:"";position:absolute;inset:0}
@@ -59,6 +60,7 @@ main{padding:16px 20px}
 .sq.chk::before{background:radial-gradient(circle,rgba(255,40,40,.9) 0%,rgba(255,40,40,.35) 55%,transparent 75%)}
 .sq.pre::before{content:"";position:absolute;inset:0;background:rgba(220,60,60,.45)}
 .sq.mark::after{content:"";position:absolute;inset:6%;border-radius:50%;border:4px solid #2f7de1;box-shadow:0 0 12px #2f7de1;animation:pulse 1s ease-in-out infinite alternate;z-index:3;pointer-events:none}
+.sq.umark::before{content:"";position:absolute;inset:0;background:rgba(21,160,70,.45)}
 @keyframes pulse{from{opacity:.45}to{opacity:1}}
 .sq.dest::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(20,30,20,.28)}
 .sq.dest.cap::after{width:100%;height:100%;border-radius:0;background:radial-gradient(circle,transparent 60%,rgba(20,30,20,.3) 61%)}
@@ -105,7 +107,8 @@ main{padding:16px 20px}
 .msleg{color:var(--muted)}.msleg i{display:inline-block;width:14px;height:4px;border-radius:2px;margin:0 3px 2px 6px;vertical-align:middle}
 .msleg i.ms-known{background:#5cc98a}.msleg i.ms-learn{background:#f0c050}.msleg i.ms-weak{background:#ef5a5a}.msleg i.ms-new{background:#4a5160}
 .libgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
-.libcard{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.libcard{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:13px 14px;display:flex;flex-direction:column;gap:7px;transition:border-color .12s,transform .12s}
+.libcard:hover{border-color:#4a556e}
 .libcard .nm{font-weight:700;font-size:15px}
 .sug{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #2a2f3a}
 .sug .tx{flex:1}
@@ -135,7 +138,7 @@ tr.subrow td{font-size:12.5px;background:#1c2027}.tw{cursor:pointer;color:var(--
 
 /* tables */
 table{width:100%;border-collapse:collapse}
-th{font-weight:600;color:var(--muted);text-align:left;font-size:12px;padding:4px 6px;border-bottom:1px solid var(--line)}
+th{font-weight:700;color:var(--muted);text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.5px;padding:5px 6px;border-bottom:1px solid var(--line)}
 td{padding:4px 6px;border-bottom:1px solid #2a2f3a}
 tr.click{cursor:pointer}
 tr.click:hover td{background:#2a303c}
@@ -181,7 +184,7 @@ tr.inrep td:first-child{color:var(--good);font-weight:700}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#2e3646;border:1px solid #445;padding:9px 16px;border-radius:9px;z-index:300;display:none;max-width:90vw}
 .empty{text-align:center;padding:26px 10px}
 .home-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
-.big-num{font-size:34px;font-weight:800}
+.big-num{font-size:36px;font-weight:800;letter-spacing:-.5px}
 .res{display:inline-block;width:22px;height:22px;line-height:22px;text-align:center;border-radius:5px;font-size:12px;font-weight:800;color:#111}
 .res.W{background:var(--good)}.res.D{background:#9aa3b5}.res.L{background:var(--blun)}
 #pl-clocks{display:flex;gap:8px;margin-bottom:8px}
@@ -3766,7 +3769,7 @@ const LIBRARY = [
 ];
 
 // Featured repertoire bundled with the app (preloaded for new users, re-addable from the Library)
-const FEATURED = [{"name":"mangarini sacililian","color":"w","desc":"","start":3,"nodes":[[0,"e2e4"],[1,"c7c5"],[2,"a2a3"],[3,"b8c6"],[4,"b2b4"],[5,"c5b4"],[6,"a3b4"],[7,"c6b4"],[8,"c2c3"],[9,"b4c6"],[10,"d2d4"],[11,"d7d5"],[12,"e4d5"],[13,"d8d5"],[14,"b1a3"],[15,"a7a6"],[16,"a3b5"],[17,"d5d8"],[18,"d4d5"],[19,"c6e5"],[20,"c1f4"],[21,"f7f6"],[22,"f4e5"],[23,"f6e5"],[24,"d1h5"],[15,"g8f6"],[26,"a3b5"],[27,"d5d8"],[28,"d4d5"],[29,"f6d5"],[30,"d1d5"],[31,"d8d5"],[32,"b5c7"],[29,"c6e5"],[34,"c1f4"],[35,"f6d7"],[36,"g1f3"],[37,"f7f6"],[38,"f3d4"],[39,"d7c5"],[40,"f4e5"],[41,"f6e5"],[42,"d1h5"],[43,"g7g6"],[44,"h5e5"],[15,"e7e5"],[46,"a3b5"],[47,"f8d6"],[48,"f1c4"],[49,"d5e4"],[50,"g1e2"],[51,"d6b8"],[52,"d1b3"],[47,"d5d8"],[54,"d4d5"],[55,"c6b8"],[56,"d5d6"],[57,"b8a6"],[58,"a1a6"],[59,"b7a6"],[60,"b5c7"],[55,"c6e7"],[62,"d5d6"],[63,"e7c6"],[64,"b5c7"],[65,"e8d7"],[15,"e7e6"],[67,"a3b5"],[68,"d5d8"],[69,"d4d5"],[70,"e6d5"],[71,"c1f4"],[72,"d8e7"],[73,"f1e2"],[11,"e7e6"],[75,"f1d3"],[76,"d7d5"],[77,"e4e5"],[78,"g8e7"],[79,"h2h4"],[76,"g8f6"],[81,"b1d2"],[82,"f8e7"],[83,"e4e5"],[7,"e7e5"],[85,"b4b5"],[86,"c6d4"],[87,"c2c3"],[88,"d4e6"],[89,"g1f3"],[3,"d7d6"],[91,"g1f3"],[92,"b8c6"],[93,"d2d4"],[94,"c5d4"],[95,"f3d4"],[96,"g8f6"],[97,"b1c3"],[98,"g7g6"],[99,"f1e2"],[98,"a7a6"],[101,"f1e2"],[92,"g8f6"],[103,"b1c3"],[3,"e7e6"],[105,"g1f3"],[106,"b8c6"],[107,"d2d4"],[108,"c5d4"],[109,"f3d4"],[110,"g8f6"],[111,"b1c3"],[112,"f8e7"],[113,"c1f4"],[112,"f8c5"],[115,"d4c6"],[110,"a7a6"],[117,"b1c3"],[106,"a7a6"],[119,"d2d4"],[120,"c5d4"],[121,"f3d4"],[122,"d8c7"],[123,"b1c3"],[122,"g8f6"],[125,"b1c3"],[106,"d7d5"],[127,"e4d5"],[128,"e6d5"],[129,"f1b5"],[130,"b8c6"],[131,"d2d4"],[130,"c8d7"],[133,"b5d7"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"Sicilian dragon","color":"b","desc":"","start":4,"nodes":[[0,"e2e4"],[1,"c7c5"],[2,"g1f3"],[3,"g7g6"],[4,"d2d4"],[5,"f8g7"],[6,"d4c5"],[7,"d8a5"],[8,"c1d2"],[9,"a5c5"],[10,"b1c3"],[11,"g8f6"],[12,"d2e3"],[13,"c5a5"],[14,"f1d3"],[15,"e8g8"],[14,"d1d2"],[17,"b8c6"],[14,"e3d2"],[19,"a5d8"],[12,"f1d3"],[21,"e8g8"],[10,"d2c3"],[23,"g8f6"],[24,"f1d3"],[25,"e8g8"],[26,"e1g1"],[27,"d7d5"],[28,"e4d5"],[29,"f8d8"],[8,"c2c3"],[31,"a5c5"],[32,"c1e3"],[33,"c5c7"],[34,"f1d3"],[35,"d7d6"],[34,"b1d2"],[37,"g8f6"],[8,"b1d2"],[39,"a5c5"],[40,"f1d3"],[41,"g8f6"],[42,"e1g1"],[43,"e8g8"],[44,"d2b3"],[45,"c5c7"],[40,"d2b3"],[47,"c5c7"],[8,"b1c3"],[49,"g7c3"],[50,"b2c3"],[51,"a5c3"],[52,"c1d2"],[53,"c3c5"],[54,"f1d3"],[55,"d7d6"],[8,"d1d2"],[57,"a5c5"],[58,"f1d3"],[59,"g8f6"],[58,"b1c3"],[61,"b7b6"],[6,"c2c3"],[63,"c5d4"],[64,"c3d4"],[65,"d7d5"],[66,"e4e5"],[67,"c8g4"],[68,"f1e2"],[69,"g4f3"],[70,"e2f3"],[71,"b8c6"],[68,"b1c3"],[73,"b8c6"],[74,"f1e2"],[75,"g8h6"],[76,"h2h3"],[77,"g4f3"],[78,"e2f3"],[79,"e7e6"],[74,"c1e3"],[81,"g8h6"],[68,"h2h3"],[83,"g4f3"],[84,"d1f3"],[85,"b8c6"],[66,"e4d5"],[87,"g8f6"],[88,"b1c3"],[89,"f6d5"],[90,"f1c4"],[91,"d5c3"],[92,"b2c3"],[93,"d8c7"],[88,"f1b5"],[95,"b8d7"],[6,"d4d5"],[97,"d7d6"],[98,"c2c4"],[99,"g8f6"],[98,"b1c3"],[101,"g8f6"],[6,"c1e3"],[103,"g8f6"],[104,"b1c3"],[105,"f6g4"],[106,"d4c5"],[107,"g4e3"],[108,"f2e3"],[109,"d8a5"],[106,"e3f4"],[111,"c5d4"],[112,"f3d4"],[113,"d8b6"],[114,"c3b5"],[115,"d7d6"],[116,"h2h3"],[117,"e7e5"],[4,"c2c3"],[119,"f8g7"],[120,"d2d4"],[121,"c5d4"],[122,"c3d4"],[123,"d7d5"],[124,"e4e5"],[125,"c8g4"],[126,"f1e2"],[127,"b8c6"],[126,"b1c3"],[129,"b8c6"],[130,"f1e2"],[131,"g8h6"],[132,"h2h3"],[133,"g4f3"],[134,"e2f3"],[135,"e7e6"],[4,"f1c4"],[137,"f8g7"],[138,"c2c3"],[139,"e7e6"],[140,"d2d4"],[141,"d7d5"],[142,"e4d5"],[143,"e6d5"],[144,"c4b5"],[145,"c8d7"],[146,"b5d7"],[147,"b8d7"],[148,"e1g1"],[149,"g8e7"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"Benoni vs c4","color":"b","desc":"Built by Opening Lab AI: Lichess database + the author's Chess.com games + Stockfish 18, up to move 10.","start":4,"nodes":[[0,"d2d4"],[1,"g8f6"],[2,"c2c4"],[3,"e7e6"],[4,"b1c3"],[5,"c7c5"],[6,"d4d5"],[7,"e6d5"],[8,"c4d5"],[9,"d7d6"],[10,"e2e4"],[11,"g7g6"],[12,"f2f4"],[13,"f8g7"],[14,"f1b5"],[15,"f6d7"],[14,"g1f3"],[17,"e8g8"],[12,"f1d3"],[19,"f8g7"],[20,"g1e2"],[21,"e8g8"],[12,"g1f3"],[23,"f8g7"],[24,"f1d3"],[25,"c8g4"],[24,"f1e2"],[27,"c8g4"],[12,"c1g5"],[29,"f8g7"],[4,"g1f3",{"a":{"name":"E10 Indian Defense: Anti-Nimzo-Indian"}}],[31,"c7c5",{"a":{"eval":"+0.25","why":"Stockfish's choice"}}],[32,"d4d5"],[33,"e6d5",{"a":{"eval":"+0.73","why":"popular and as good as Stockfish's top move"}}],[34,"c4d5"],[35,"d7d6",{"a":{"eval":"+0.72","why":"popular and as good as Stockfish's top move"}}],[36,"b1c3"],[37,"g7g6",{"a":{"eval":"+0.70","why":"Stockfish's choice","name":"A61 Benoni Defense"}}],[38,"e2e4",{"a":{"name":"A70 Benoni Defense: Classical Variation"}}],[39,"f8g7"],[40,"f1e2"],[41,"c8g4"],[42,"e1g1"],[43,"e8g8"],[38,"c1g5",{"a":{"name":"A61 Benoni Defense: Uhlmann Variation"}}],[45,"f8g7",{"a":{"eval":"+0.48","why":"Stockfish's choice"}}],[46,"e2e4"],[47,"h7h6"],[46,"e2e3"],[49,"h7h6"],[38,"g2g3"],[51,"f8g7"],[52,"f1g2"],[53,"e8g8"],[36,"e2e4"],[55,"c8g4",{"a":{"eval":"+0.88","why":"Stockfish's choice"}}],[56,"b1c3"],[57,"b8d7"],[56,"f1e2"],[59,"g7g6"],[32,"b1c3"],[61,"d7d5",{"a":{"eval":"+0.34","why":"Stockfish's choice","name":"D40 Queen's Gambit Declined: Semi-Tarrasch Defense"}}],[62,"c4d5",{"a":{"name":"D41 Queen's Gambit Declined: Semi-Tarrasch Defense"}}],[63,"e6d5",{"a":{"eval":"+0.41","why":"popular and as good as Stockfish's top move"}}],[64,"c1g5"],[65,"c8e6"],[62,"e2e3"],[67,"b8c6",{"a":{"eval":"+0.21","why":"Stockfish's choice","name":"D32 Tarrasch Defense: Symmetrical Variation"}}],[68,"f1e2"],[69,"d5c4"],[70,"e2c4"],[71,"a7a6"],[68,"a2a3"],[73,"a7a6"],[74,"d4c5"],[75,"f8c5"],[68,"c4d5"],[77,"e6d5"],[62,"c1g5",{"a":{"name":"D40 Queen's Gambit Declined: Semi-Tarrasch Defense, Pillsbury Variation"}}],[79,"c5d4",{"a":{"eval":"+0.27","why":"popular and as good as Stockfish's top move"}}],[80,"f3d4"],[81,"d5c4"],[80,"d1d4"],[83,"b8c6"],[62,"g2g3"],[85,"c5d4"],[86,"f3d4"],[87,"e6e5"],[62,"d4c5"],[89,"f8c5"],[90,"c4d5"],[91,"e6d5"],[90,"c1g5"],[93,"d8b6"],[32,"e2e3"],[95,"d7d5",{"a":{"eval":"+0.19","why":"popular and as good as Stockfish's top move"}}],[96,"b1c3"],[97,"b8c6",{"a":{"eval":"+0.19","why":"Stockfish's choice","name":"D32 Tarrasch Defense: Symmetrical Variation"}}],[98,"f1e2"],[99,"d5c4"],[100,"e2c4"],[101,"a7a6"],[98,"a2a3"],[103,"a7a6"],[104,"d4c5"],[105,"f8c5"],[98,"c4d5"],[107,"e6d5"],[96,"c4d5"],[109,"e6d5"],[32,"g2g3"],[111,"c5d4",{"a":{"eval":"+0.14","why":"Stockfish's choice"}}],[112,"f3d4"],[113,"d7d5",{"a":{"eval":"+0.14","why":"popular and as good as Stockfish's top move"}}],[114,"f1g2"],[115,"e6e5",{"a":{"eval":"+0.18","why":"Stockfish's choice"}}],[116,"d4f3"],[117,"d5d4"],[116,"d4b5"],[119,"d5d4"],[32,"c1g5"],[121,"h7h6",{"a":{"eval":"-0.14","why":"popular and as good as Stockfish's top move"}}],[122,"g5h4"],[123,"g7g5",{"a":{"eval":"-0.67","why":"Stockfish's choice"}}],[124,"h4g3"],[125,"g5g4",{"a":{"eval":"-0.49","why":"Stockfish's choice"}}],[126,"f3e5"],[127,"d7d6"],[126,"f3h4"],[129,"c5d4"],[122,"g5f6"],[131,"d8f6"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"Benoni vs nf3","color":"b","desc":"Built by Opening Lab AI: Lichess database + the author's Chess.com games + Stockfish 18, up to move 8. Author's preferences: c5.","start":4,"nodes":[[0,"d2d4"],[1,"g8f6"],[2,"g1f3"],[3,"e7e6"],[4,"e2e3"],[5,"c7c5"],[6,"c2c3"],[7,"d7d5"],[8,"f1d3"],[9,"b8d7"],[10,"b1d2"],[11,"b7b6"],[12,"e1g1"],[13,"c8b7"],[10,"e1g1"],[15,"b7b6"],[6,"b2b3"],[17,"b7b6"],[18,"c1b2"],[19,"c8b7"],[6,"f1d3"],[4,"c2c4"],[22,"c7c5"],[23,"d4d5"],[24,"g7g6"],[25,"b1c3"],[26,"d7d6"],[23,"e2e3"],[28,"d7d5"],[29,"b1c3"],[30,"b8c6"],[29,"c4d5"],[32,"e6d5"],[23,"b1c3"],[34,"c5d4"],[4,"g2g3"],[36,"c7c5"],[37,"f1g2"],[38,"c5d4"],[39,"f3d4"],[40,"d7d5"],[39,"e1g1"],[42,"d7d5"],[37,"d4c5"],[44,"f8c5"],[45,"f1g2"],[46,"d7d5"],[37,"c2c3"],[48,"b8c6"],[49,"f1g2"],[50,"d7d5"],[4,"c1f4"],[52,"c7c5"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"caro Kann white","color":"w","desc":"Gambit lines.","start":7,"nodes":[[0,"e2e4"],[1,"c7c6"],[2,"d2d4"],[3,"d7d5"],[4,"b1c3"],[5,"d5e4"],[6,"c3e4"],[7,"g8f6"],[8,"e4g5"],[9,"h7h6"],[10,"g5f7"],[11,"e8f7"],[12,"g1f3"],[13,"c6c5"],[14,"d4d5"],[15,"d8d5"],[16,"f1c4"],[17,"d5c4"],[18,"f3e5"],[15,"f7g8"],[20,"c2c4"],[21,"e7e6"],[22,"f1d3"],[23,"e6d5"],[24,"e1g1"],[15,"f6d5"],[26,"c2c4"],[27,"d8a5"],[28,"c1d2"],[15,"d8d6"],[30,"f1e2"],[31,"f6d5"],[32,"e1g1"],[15,"g7g5"],[34,"h2h4"],[35,"g5g4"],[36,"f3e5"],[15,"c8f5"],[38,"g2g4"],[39,"f5g4"],[40,"f3e5"],[41,"f7g8"],[42,"e5g4"],[39,"f6g4"],[44,"f3h4"],[45,"d8d7"],[46,"h1g1"],[47,"h6h5"],[48,"d1f3"],[49,"g7g6"],[50,"h4g6"],[51,"f7g6"],[52,"h2h3"],[13,"b8d7"],[54,"f1d3"],[55,"e7e6"],[56,"e1g1"],[57,"f8d6"],[58,"f1e1"],[59,"h8e8"],[60,"f3e5"],[61,"d6e5"],[62,"d4e5"],[63,"f6d5"],[64,"d1h5"],[65,"f7g8"],[66,"c1h6"],[67,"g7h6"],[68,"h5g6"],[69,"g8h8"],[70,"g6h7"],[69,"g8f8"],[72,"g6h6"],[73,"f8g8"],[74,"d3h7"],[75,"g8f7"],[76,"h6g6"],[77,"f7f8"],[78,"g6g8"],[79,"f8e7"],[80,"g8g7"],[67,"d7f8"],[82,"h6g7"],[83,"g8g7"],[84,"e1e4"],[67,"d8e7"],[86,"h6g5"],[61,"f7g8"],[88,"d1f3"],[89,"d7f8"],[90,"c1h6"],[91,"g7h6"],[92,"f3g3"],[93,"f6g4"],[94,"e1e4"],[95,"h6h5"],[96,"e4g4"],[97,"h5g4"],[98,"g3g4"],[99,"g8h8"],[100,"e5f7"],[93,"g8h8"],[102,"e5f7"],[91,"d6e5"],[104,"d4e5"],[105,"f6h7"],[106,"e1e4"],[107,"g7h6"],[108,"e4g4"],[109,"g8h8"],[110,"f3g3"],[105,"f6d5"],[112,"h6g7"],[13,"c8g4"],[114,"f3e5"],[115,"f7g8"],[116,"f1c4"],[115,"f7e8"],[118,"e5g4"],[13,"c8e6"],[120,"f1d3"],[121,"b8d7"],[122,"e1g1"],[123,"g7g5"],[124,"c1g5"],[125,"h6g5"],[126,"f3g5"],[127,"f7g8"],[128,"g5e6"],[13,"e7e6"],[130,"f1d3"],[131,"f8d6"],[132,"d1e2"],[133,"h8e8"],[134,"f3e5"],[135,"d6e5"],[136,"d4e5"],[137,"f6d5"],[138,"e2h5"],[13,"c8f5"],[140,"f3e5"],[141,"f7g8"],[142,"f1c4"],[143,"e7e6"],[144,"g2g4"],[145,"b7b5"],[146,"c4b3"],[147,"f5e4"],[148,"b3e6"],[149,"g8h7"],[150,"g4g5"],[151,"e4h1"],[152,"g5g6"],[151,"d8e7"],[154,"e6b3"],[155,"h6g5"],[156,"e1g1"],[9,"e7e6"],[158,"g1f3"],[159,"h7h6"],[160,"g5f7"],[161,"e8f7"],[162,"f3e5"],[163,"f7g8"],[164,"e5g6"],[9,"c8f5"],[166,"g1f3"],[167,"h7h6"],[168,"g5f7"],[169,"e8f7"],[170,"f3e5"],[171,"f7g8"],[172,"f1c4"],[173,"e7e6"],[174,"g2g4"],[175,"f5e4"],[176,"c4e6"],[177,"g8h7"],[178,"f2f3"],[179,"e4d5"],[180,"d1d3"],[181,"f6e4"],[182,"e6f5"],[183,"h7g8"],[184,"f3e4"],[173,"f6d5"],[186,"d1h5"],[187,"f5e6"],[188,"h5g6"],[189,"d8d6"],[190,"e1g1"],[191,"b8d7"],[192,"f2f4"],[187,"g7g6"],[194,"e5g6"],[195,"f5g6"],[196,"h5g6"],[197,"f8g7"],[198,"e1g1"],[173,"g8h7"],[200,"g2g4"],[171,"f7e8"],[202,"f1c4"],[203,"e7e6"],[204,"g2g4"],[205,"f5e4"],[206,"f2f3"],[207,"e4d5"],[208,"d1d3"],[7,"c8f5"],[210,"e4g5"],[211,"f5g6"],[212,"g1f3"],[213,"h7h6"],[214,"g5e6"],[215,"f7e6"],[216,"f3e5"],[217,"g6f7"],[218,"f1c4"],[219,"g8f6"],[220,"d1d3"],[221,"b8d7"],[222,"e5f7"],[223,"e8f7"],[224,"d3f5"],[225,"g7g6"],[226,"f5e6"],[227,"f7e8"],[228,"e6f7"],[213,"f7f6"],[230,"g5e6"],[213,"e7e6"],[232,"f1d3"],[233,"g6d3"],[234,"d1d3"],[235,"g8f6"],[236,"f3e5"],[211,"h7h6"],[238,"g5f7"],[239,"e8f7"],[240,"g2g4"],[241,"f5g6"],[242,"g1f3"],[243,"b8d7"],[244,"f1c4"],[245,"e7e6"],[246,"d1e2"],[247,"d8f6"],[248,"f3e5"],[249,"d7e5"],[250,"d4e5"],[245,"f7e8"],[252,"d1e2"],[253,"g8f6"],[254,"c1f4"],[241,"f5e4"],[256,"f2f3"],[257,"e4d5"],[258,"c2c4"],[259,"d5e6"],[260,"f3f4"],[261,"g8f6"],[262,"g1f3"],[263,"e6g4"],[264,"f3e5"],[265,"f7g8"],[266,"e5g4"],[267,"f6g4"],[268,"d1g4"],[211,"e7e6"],[270,"g1e2"],[211,"g8f6"],[272,"g1f3"],[273,"h7h6"],[274,"g5f7"],[275,"e8f7"],[276,"f1c4"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"holloween gambit","color":"w","desc":"","start":9,"nodes":[[0,"e2e4"],[1,"e7e5"],[2,"g1f3"],[3,"g8f6"],[4,"b1c3"],[5,"b8c6"],[6,"f3e5"],[7,"c6e5"],[8,"d2d4"],[9,"e5g6"],[10,"e4e5"],[11,"f6g8"],[12,"f1c4"],[13,"f8b4"],[14,"d1f3"],[15,"d8e7"],[16,"h2h4"],[15,"b4c3"],[18,"b2c3"],[13,"c7c6"],[20,"d1f3"],[21,"d7d5"],[22,"e5d6"],[21,"d8e7"],[24,"e1g1"],[13,"d7d6"],[26,"d1f3"],[27,"c8e6"],[28,"f3b7"],[27,"d8e7"],[30,"e1g1"],[27,"d8d7"],[32,"e1g1"],[33,"d6e5"],[34,"d4e5"],[33,"d7f5"],[36,"f3e3"],[33,"c7c6"],[38,"e5d6"],[39,"f8d6"],[40,"f1e1"],[41,"e8f8"],[42,"c3e4"],[13,"d7d5"],[44,"c4d5"],[45,"c7c6"],[46,"d5b3"],[45,"g8e7"],[48,"c1g5"],[9,"e5c6"],[50,"d4d5"],[51,"c6b8"],[52,"e4e5"],[53,"d8e7"],[54,"d1e2"],[55,"f6g8"],[53,"f6g8"],[57,"d5d6"],[58,"b8c6"],[59,"c3b5"],[60,"c7d6"],[61,"e5d6"],[62,"d8a5"],[63,"c2c3"],[64,"e8d8"],[65,"b2b4"],[66,"a5b6"],[58,"c7d6"],[68,"e5d6"],[69,"d8f6"],[70,"c3b5"],[71,"b8a6"],[72,"f1c4"],[73,"f6e5"],[74,"c1e3"],[75,"g8f6"],[76,"e1g1"],[69,"d8b6"],[78,"c3b5"],[79,"b8a6"],[80,"f1c4"],[81,"g8f6"],[82,"d1e2"],[83,"e8d8"],[84,"c1e3"],[85,"b6a5"],[86,"c2c3"],[51,"c6e5"],[88,"f2f4"],[89,"e5g6"],[90,"e4e5"],[91,"f6g8"],[92,"d1e2"],[93,"f8b4"],[94,"f4f5"],[95,"b4c3"],[96,"b2c3"],[97,"g6e7"],[98,"e2h5"],[99,"e7d5"],[100,"c1g5"],[95,"g6e7"],[102,"c1g5"],[103,"h7h6"],[104,"g5h4"],[103,"f7f6"],[106,"e2h5"],[107,"e8f8"],[108,"e5f6"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"scotch","color":"w","desc":"","start":7,"nodes":[[0,"e2e4"],[1,"e7e5"],[2,"g1f3"],[3,"b8c6"],[4,"d2d4"],[5,"e5d4"],[6,"f3d4"],[7,"f8c5"],[8,"c1e3"],[9,"d8f6"],[10,"d4b5"],[11,"c5e3"],[12,"f2e3"],[13,"f6h4"],[14,"g2g3"],[15,"h4e4"],[16,"b5c7"],[17,"e8d8"],[18,"c7a8"],[19,"e4h1"],[20,"d1d6"],[21,"g8f6"],[22,"d6c7"],[23,"d8e7"],[24,"b1c3"],[21,"g8e7"],[26,"d6c7"],[27,"d8e8"],[28,"b1d2"],[13,"f6b2"],[30,"b1c3"],[31,"b2b4"],[32,"b5c7"],[33,"e8d8"],[34,"d1d2"],[35,"d8c7"],[36,"c3d5"],[35,"a8b8"],[38,"c7b5"],[31,"c6b4"],[40,"a1b1"],[41,"b4c2"],[42,"e1d2"],[43,"c2e3"],[44,"d2e3"],[31,"e8d8"],[46,"a1b1"],[13,"f6d8"],[48,"d1g4"],[49,"g7g6"],[50,"g4f4"],[51,"d7d6"],[52,"f1c4"],[53,"c6e5"],[54,"e1g1"],[9,"c5b6"],[56,"d4f5"],[57,"d8f6"],[58,"e3b6"],[59,"a7b6"],[60,"b1c3"],[61,"g8e7"],[62,"f5e3"],[63,"e8g8"],[64,"f1d3"],[7,"c6d4"],[66,"d1d4"],[67,"d7d6"],[68,"b1c3"],[69,"g8f6"],[70,"c1f4"],[67,"d8f6"],[72,"e4e5"],[73,"f6b6"],[74,"d4b6"],[75,"a7b6"],[76,"b1c3"],[77,"f8b4"],[78,"c1d2"],[67,"c7c5"],[80,"d4d3"],[81,"d7d6"],[82,"b1c3"],[83,"g8f6"],[84,"c1f4"],[81,"g8f6"],[86,"b1c3"],[7,"g8f6"],[88,"b1c3"],[89,"f8b4"],[90,"d4c6"],[91,"b7c6"],[92,"f1d3"],[93,"d7d5"],[94,"e4d5"],[95,"c6d5"],[96,"e1g1"],[93,"e8g8"],[98,"e1g1"],[89,"c6d4"],[100,"d1d4"],[101,"d7d6"],[102,"c1f4"],[103,"f8e7"],[104,"e1c1"],[89,"f8c5"],[106,"c1e3"],[107,"c6d4"],[108,"e3d4"],[7,"d7d6"],[110,"b1c3"],[111,"g8f6"],[112,"c1f4"],[113,"f8e7"],[114,"d1d2"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"Scandinavian","color":"w","desc":"","start":5,"nodes":[[0,"e2e4"],[1,"d7d5"],[2,"e4d5"],[3,"d8d5"],[4,"b1c3"],[5,"d5a5"],[6,"b2b4"],[7,"a5b4"],[8,"a1b1"],[9,"b4d6"],[10,"g1f3"],[11,"c7c6"],[12,"c3e4"],[11,"g8f6"],[14,"d2d4"],[9,"b4a5"],[16,"b1b5"],[5,"d5d8"],[18,"d2d4"],[19,"g8f6"],[20,"f1c4"],[21,"e7e6"],[22,"g1f3"],[23,"f8e7"],[24,"e1g1"],[19,"c7c6"],[26,"f1c4"],[27,"c8f5"],[28,"c4f7"],[29,"e8f7"],[30,"d1f3"],[31,"f7e6"],[32,"c3e2"],[31,"e7e6"],[34,"g2g4"],[35,"d8d4"],[36,"g4f5"],[37,"d4e5"],[38,"c1e3"],[39,"e5f5"],[40,"e1c1"],[31,"g8f6"],[42,"f3f5"],[27,"g8f6"],[44,"g1f3"],[27,"e7e6"],[46,"g1f3"],[19,"e7e6"],[48,"g1f3"],[49,"g8f6"],[50,"f1d3"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"3 nights","color":"w","desc":"","start":7,"nodes":[[0,"e2e4"],[1,"e7e5"],[2,"g1f3"],[3,"b8c6"],[4,"b1c3"],[5,"f8c5"],[6,"f3e5"],[7,"c5f2"],[8,"e1f2"],[9,"c6e5"],[10,"d2d4"],[11,"d8h4"],[12,"g2g3"],[13,"h4f6"],[14,"c1f4"],[15,"e5g6"],[16,"c3d5"],[15,"e5c6"],[18,"c3d5"],[13,"e5g4"],[20,"f2g2"],[11,"d8f6"],[22,"f2g1"],[23,"e5g6"],[24,"h2h4"],[23,"e5c6"],[26,"c3d5"],[11,"e5g6"],[28,"f1e2"],[29,"d7d6"],[30,"h1f1"],[31,"g8f6"],[32,"f2g1"],[31,"g8e7"],[34,"f2g1"],[7,"c6e5"],[36,"d2d4"],[37,"c5d4"],[38,"d1d4"],[39,"d7d6"],[40,"c1f4"],[41,"d8f6"],[42,"d4d2"],[41,"f7f6"],[44,"e1c1"],[39,"d8f6"],[46,"c3b5"],[47,"e8d8"],[48,"d4c5"],[49,"g8e7"],[50,"c5c7"],[49,"c7c6"],[52,"c5f8"],[39,"e5c6"],[54,"d4g7"],[55,"d8f6"],[56,"g7f6"],[37,"c5d6"],[58,"d4e5"],[59,"d6e5"],[60,"f1d3"],[61,"g8f6"],[62,"e1g1"],[63,"e8g8"],[64,"c1g5"],[63,"d7d6"],[66,"c3e2"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"alapin sicilian","color":"b","desc":"","start":3,"nodes":[[0,"e2e4"],[1,"c7c5"],[2,"c2c3"],[3,"g8f6"],[4,"e4e5"],[5,"f6d5"],[6,"d2d4"],[7,"c5d4"],[8,"c3d4"],[9,"b7b6"],[10,"g1f3"],[11,"e7e6"],[12,"b1c3"],[13,"d5c3"],[14,"b2c3"],[15,"d8c7"],[12,"f1c4"],[17,"c8a6"],[10,"b1c3"],[19,"d5c3"],[20,"b2c3"],[21,"e7e6"],[10,"f1c4"],[23,"e7e6"],[24,"c4d5"],[25,"e6d5"],[24,"g1f3"],[27,"c8a6"],[8,"g1f3"],[29,"b8c6"],[30,"c3d4"],[31,"d7d6"],[32,"f1c4"],[33,"d5b6"],[34,"c4b5"],[35,"d6e5"],[36,"f3e5"],[37,"c8d7"],[38,"e5d7"],[39,"d8d7"],[34,"c4b3"],[41,"d6e5"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"london counter with c4","color":"b","desc":"","start":4,"nodes":[[0,"d2d4"],[1,"g8f6"],[2,"c1f4"],[3,"e7e6"],[4,"e2e3"],[5,"c7c5"],[6,"c2c3"],[7,"d7d5"],[8,"g1f3"],[9,"f8d6"],[8,"b1d2"],[11,"f8d6"],[8,"f1d3"],[13,"b8c6"],[6,"g1f3"],[15,"d8b6"],[16,"b2b3"],[17,"d7d5"],[4,"g1f3"],[19,"c7c5"],[20,"e2e3"],[21,"d8b6"],[22,"b2b3"],[23,"b8c6"],[22,"b1c3"],[25,"a7a6"],[22,"d1c1"],[27,"b8c6"],[20,"c2c3"],[29,"d8b6"],[30,"d1b3"],[31,"b8c6"],[32,"e2e3"],[33,"f8e7"],[34,"b1d2"],[35,"d7d5"],[36,"f1e2"],[37,"e8g8"],[30,"d1c2"],[39,"b8c6"],[40,"e2e3"],[41,"f6h5"],[42,"f4g3"],[43,"h5g3"],[44,"h2g3"],[45,"d7d5"],[42,"f4g5"],[47,"h7h6"],[48,"g5h4"],[49,"d7d5"],[4,"b1c3"],[51,"c7c5"],[52,"e2e3"],[53,"d8a5"],[54,"f1d3"],[55,"f6d5"],[56,"g1e2"],[57,"d5f4"],[58,"e2f4"],[59,"d7d5"],[54,"g1f3"],[61,"f6d5"],[62,"d1d2"],[63,"d5f4"],[64,"e3f4"],[65,"d7d5"],[54,"d1d2"],[67,"b8c6"],[52,"d4d5"],[69,"f6d5"],[70,"c3d5"],[71,"e6d5"],[72,"d1d5"],[73,"b8c6"],[74,"e1c1"],[75,"d7d6"],[76,"f4d6"],[77,"f8d6"],[78,"d5d6"],[79,"d8a5"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"Philidor","color":"w","desc":"","start":5,"nodes":[[0,"e2e4"],[1,"e7e5"],[2,"g1f3"],[3,"d7d6"],[4,"d2d4"],[5,"c8g4"],[6,"d4e5"],[7,"g4f3"],[8,"d1f3"],[9,"d6e5"],[10,"f3b3"],[11,"b7b6"],[12,"b1c3"],[13,"g8f6"],[14,"f1c4"],[13,"c7c6"],[16,"c1e3"],[17,"g8f6"],[18,"f1c4"],[5,"e5d4"],[20,"f3d4"],[21,"g8f6"],[22,"b1c3"],[23,"f8e7"],[24,"c1f4"],[25,"e8g8"],[26,"d1d2"],[27,"a7a6"],[28,"e1c1"],[29,"b7b5"],[30,"f1e2"],[21,"f8e7"],[32,"b1c3"],[33,"g8f6"],[34,"c1f4"],[35,"e8g8"],[36,"d1d2"],[37,"a7a6"],[38,"e1c1"],[39,"b7b5"],[40,"f1e2"],[21,"c7c5"],[42,"f1b5"],[43,"c8d7"],[44,"b5d7"],[45,"d8d7"],[46,"d4f5"],[47,"g7g6"],[48,"f5e3"],[49,"f8g7"],[50,"e3c4"],[51,"g7f8"],[52,"b1c3"],[53,"b7b5"],[54,"d1d5"],[55,"d7c6"],[56,"c3b5"],[55,"b8c6"],[58,"c3b5"],[49,"b8c6"],[60,"b1c3"],[61,"f8g7"],[62,"e3c4"],[45,"b8d7"],[64,"d4f5"],[65,"d7e5"],[66,"c1f4"],[67,"g7g6"],[68,"f5e3"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"french counter with b3","color":"w","desc":"","start":4,"nodes":[[0,"e2e4"],[1,"e7e6"],[2,"b2b3"],[3,"d7d5"],[4,"c1b2"],[5,"d5e4"],[6,"b1c3"],[7,"f7f5"],[8,"d2d3"],[9,"e4d3"],[10,"f1d3"],[11,"g8f6"],[12,"d1e2"],[13,"f8e7"],[14,"e1c1"],[15,"e8g8"],[16,"d3f5"],[15,"c8d7"],[18,"g1h3"],[13,"f8b4"],[20,"a2a3"],[13,"f8d6"],[22,"d3f5"],[7,"g8f6"],[24,"d1e2"],[25,"f8e7"],[26,"e1c1"],[27,"e8g8"],[28,"g2g4"],[29,"e6e5"],[30,"g4g5"],[31,"c8g4"],[32,"f2f3"],[33,"e4f3"],[34,"g1f3"],[29,"b8c6"],[36,"g4g5"],[29,"a7a5"],[38,"g4g5"],[39,"f6d5"],[40,"h2h4"],[27,"a7a5"],[42,"g2g4"],[43,"e8g8"],[44,"g4g5"],[45,"f6d5"],[46,"h2h4"],[27,"b8c6"],[48,"c3e4"],[25,"b8c6"],[50,"c3e4"],[25,"f8b4"],[52,"e1c1"],[5,"g8f6"],[54,"e4e5"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"smith morra gambit","color":"w","desc":"","start":5,"nodes":[[0,"e2e4"],[1,"c7c5"],[2,"d2d4"],[3,"c5d4"],[4,"c2c3"],[5,"d4c3"],[6,"b1c3"],[7,"b8c6"],[8,"g1f3"],[9,"e7e6"],[10,"f1c4"],[11,"a7a6"],[12,"e1g1"],[13,"b7b5"],[14,"c4d5"],[15,"c8b7"],[16,"d1e2"],[17,"g8e7"],[18,"h2h4"],[19,"e6d5"],[20,"e4d5"],[21,"c6b8"],[22,"c1f4"],[23,"f7f6"],[24,"c3e4"],[25,"e8f7"],[26,"e4d6"],[27,"f7g8"],[28,"d6b7"],[15,"e6d5"],[30,"e4d5"],[31,"c6e7"],[32,"d5d6"],[33,"c8b7"],[34,"f1e1"],[35,"d8b6"],[36,"f3e5"],[35,"g8f6"],[38,"c1g5"],[35,"f7f6"],[40,"f3h4"],[41,"d8b6"],[42,"d6e7"],[43,"f8e7"],[44,"h4f5"],[33,"g8f6"],[46,"f1e1"],[11,"f8b4"],[48,"e1g1"],[49,"g8e7"],[50,"d1c2"],[51,"e8g8"],[52,"f1d1"],[49,"b4c3"],[54,"b2c3"],[55,"g8e7"],[56,"d1d6"],[57,"e8g8"],[58,"c1a3"],[59,"f8e8"],[60,"f1e1"],[55,"g8f6"],[62,"f1e1"],[11,"g8f6"],[64,"e1g1"],[65,"f8e7"],[66,"e4e5"],[67,"f6g4"],[68,"d1e2"],[65,"f8b4"],[70,"e4e5"],[9,"d7d6"],[72,"f1c4"],[73,"e7e6"],[74,"e1g1"],[75,"g8f6"],[76,"d1e2"],[77,"f8e7"],[78,"f1d1"],[77,"a7a6"],[80,"f1d1"],[75,"f8e7"],[82,"d1e2"],[83,"g8f6"],[84,"f1d1"],[83,"a7a6"],[86,"f1d1"],[75,"a7a6"],[88,"d1e2"],[73,"g8f6"],[90,"e4e5"],[9,"g7g6"],[92,"f1c4"],[93,"f8g7"],[94,"e4e5"],[95,"c6e5"],[96,"f3e5"],[97,"g7e5"],[98,"c4f7"],[99,"e8f7"],[100,"d1d5"],[101,"e7e6"],[102,"d5e5"],[103,"d8f6"],[104,"e5g3"],[95,"e7e6"],[106,"c3b5"],[7,"e7e6"],[108,"g1f3"],[109,"b8c6"],[110,"f1c4"],[111,"a7a6"],[112,"e1g1"],[113,"b7b5"],[114,"c4d5"],[115,"c8b7"],[116,"f1e1"],[115,"e6d5"],[118,"e4d5"],[119,"c6e7"],[120,"d5d6"],[111,"f8b4"],[122,"e1g1"],[123,"g8e7"],[124,"a2a3"],[123,"b4c3"],[126,"b2c3"],[109,"a7a6"],[128,"c1f4"],[109,"f8b4"],[130,"d1d4"],[7,"d7d6"],[132,"g1f3"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"england gambit","color":"b","desc":"","start":2,"nodes":[[0,"d2d4"],[1,"e7e5"],[2,"d4d5"],[3,"f8c5"],[4,"c2c4"],[5,"d7d6"],[6,"b1c3"],[7,"f7f5"],[8,"e2e4"],[9,"g8f6"],[10,"f1d3"],[11,"f6g4"],[10,"c1g5"],[13,"e8g8"],[8,"e2e3"],[15,"a7a5"],[16,"g1f3"],[17,"c8d7"],[6,"e2e4"],[19,"f7f5"],[20,"b1c3"],[21,"g8f6"],[22,"f1d3"],[23,"e8g8"],[24,"g1f3"],[25,"c5d4"],[22,"c1g5"],[27,"e8g8"],[28,"f1d3"],[29,"c5f2"],[28,"g1f3"],[31,"f5e4"],[20,"f1d3"],[33,"f5e4"],[34,"d3e4"],[35,"d8h4"],[36,"d1f3"],[37,"c5f2"],[38,"f3f2"],[39,"h4e4"],[36,"d1e2"],[41,"c5f2"],[42,"e2f2"],[43,"h4e4"],[4,"e2e4"],[45,"d7d6"],[46,"g1f3"],[47,"f7f5"],[48,"f1d3"],[49,"f5e4"],[50,"d3e4"],[51,"g8f6"],[52,"c1g5"],[53,"c5f2"],[52,"b1c3"],[55,"e8g8"],[48,"b1c3"],[57,"g8f6"],[58,"c1g5"],[59,"e8g8"],[60,"f1d3"],[61,"f5f4"],[58,"f1d3"],[63,"e8g8"],[64,"e1g1"],[65,"c5b4"],[64,"c1g5"],[67,"f5f4"],[48,"c1g5"],[69,"g8f6"],[70,"f1d3"],[71,"f5e4"],[72,"d3e4"],[73,"c5f2"],[74,"e1f2"],[75,"f6e4"],[76,"f2g1"],[77,"e4g5"],[78,"f3g5"],[79,"d8g5"],[74,"e1f1"],[81,"f2b6"],[72,"g5f6"],[83,"g7f6"],[70,"b1c3"],[85,"e8g8"],[86,"f1d3"],[87,"h7h6"],[88,"g5f6"],[89,"d8f6"],[46,"c2c4"],[46,"b1c3"],[92,"f7f5"],[93,"g1f3"],[94,"g8f6"],[95,"c1g5"],[96,"e8g8"],[97,"f1d3"],[98,"f5f4"],[95,"f1d3"],[100,"e8g8"],[101,"e1g1"],[102,"c5b4"],[101,"c1g5"],[104,"f5f4"],[93,"f1d3"],[106,"f5f4"],[107,"g1f3"],[108,"g8f6"],[109,"e1g1"],[110,"a7a6"],[109,"h2h3"],[112,"e8g8"],[2,"d4e5"],[114,"d7d6"],[115,"g1f3"],[116,"b8c6"],[117,"e5d6"],[118,"f8d6"],[119,"b1c3"],[120,"g8f6"],[119,"e2e3"],[122,"g8f6"],[117,"c1f4"],[124,"c8g4"],[125,"e5d6"],[126,"d8f6"],[127,"d6d7"],[128,"g4d7"],[129,"f4c1"],[130,"e8c8"],[131,"b1d2"],[132,"g7g5"],[129,"f4c7"],[134,"f6b2"],[135,"b1d2"],[136,"c6b4"],[129,"d1c1"],[138,"f6g6"],[139,"f4c7"],[140,"a8c8"],[127,"f4c1"],[142,"e8c8"],[143,"c2c3"],[144,"f6g6"],[143,"b1d2"],[146,"f8d6"],[127,"d1c1"],[148,"f8d6"],[149,"f4d6"],[150,"f6d6"],[151,"b1c3"],[152,"e8c8"],[151,"b1d2"],[154,"e8c8"],[125,"b1d2"],[156,"d6e5"],[157,"f3e5"],[158,"d8f6"],[159,"e5g4"],[160,"f6f4"],[161,"e2e3"],[162,"f4b4"],[159,"e5c6"],[164,"f6f4"],[165,"c6a5"],[166,"e8c8"],[165,"g2g3"],[168,"f4f6"],[117,"c1g5"],[170,"d8d7"],[171,"e5d6"],[172,"f8d6"],[173,"b1c3"],[174,"h7h6"],[175,"g5h4"],[176,"d6b4"],[173,"e2e3"],[178,"g8e7"],[179,"f1b5"],[180,"e7g6"],[171,"b1c3"],[182,"d6e5"],[183,"d1d7"],[184,"c8d7"],[185,"e1c1"],[186,"f7f6"],[183,"e2e4"],[188,"f7f6"],[189,"g5e3"],[190,"d7d1"],[115,"e5d6"],[192,"f8d6"],[193,"b1c3"],[194,"b8c6"],[195,"g1f3"],[196,"c8g4"],[197,"e2e3"],[198,"d8e7"],[199,"f1e2"],[200,"e8c8"],[201,"c1d2"],[202,"c8b8"],[197,"h2h3"],[204,"g4h5"],[205,"g2g4"],[206,"h5g6"],[207,"f1g2"],[208,"h7h5"],[205,"c1g5"],[210,"f7f6"],[211,"g5h4"],[212,"d8e7"],[211,"g5d2"],[214,"d8d7"],[205,"e2e3"],[216,"g8f6"],[217,"f1e2"],[218,"e8g8"],[197,"c1g5"],[220,"f7f6"],[221,"g5h4"],[222,"d8e7"],[223,"e2e3"],[224,"e8c8"],[197,"e2e4"],[226,"d8d7"],[227,"f1e2"],[228,"e8c8"],[195,"e2e4"],[230,"d8e7"],[231,"g1f3"],[232,"g8f6"],[233,"f1d3"],[234,"c8g4"],[231,"f1d3"],[236,"g8f6"],[237,"g1f3"],[238,"c8g4"],[237,"c1g5"],[240,"c8e6"],[193,"g1f3"],[242,"d8e7"],[243,"e2e3"],[244,"g8f6"],[245,"f1d3"],[246,"c8g4"],[245,"f1e2"],[248,"b8c6"],[243,"b1c3"],[250,"g8f6"],[251,"c1g5"],[252,"d6b4"],[251,"e2e3"],[254,"e8g8"],[243,"c1g5"],[256,"f7f6"],[257,"g5h4"],[258,"b8c6"],[259,"e2e3"],[260,"c8g4"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"}];
+const FEATURED = [{"name":"mangarini sacililian","color":"w","desc":"","start":3,"nodes":[[0,"e2e4"],[1,"c7c5"],[2,"a2a3"],[3,"b8c6"],[4,"b2b4"],[5,"c5b4"],[6,"a3b4"],[7,"c6b4"],[8,"c2c3"],[9,"b4c6"],[10,"d2d4"],[11,"d7d5"],[12,"e4d5"],[13,"d8d5"],[14,"b1a3"],[15,"a7a6"],[16,"a3b5"],[17,"d5d8"],[18,"d4d5"],[19,"c6e5"],[20,"c1f4"],[21,"f7f6"],[22,"f4e5"],[23,"f6e5"],[24,"d1h5"],[15,"g8f6"],[26,"a3b5"],[27,"d5d8"],[28,"d4d5"],[29,"f6d5"],[30,"d1d5"],[31,"d8d5"],[32,"b5c7"],[29,"c6e5"],[34,"c1f4"],[35,"f6d7"],[36,"g1f3"],[37,"f7f6"],[38,"f3d4"],[39,"d7c5"],[40,"f4e5"],[41,"f6e5"],[42,"d1h5"],[43,"g7g6"],[44,"h5e5"],[15,"e7e5"],[46,"a3b5"],[47,"f8d6"],[48,"f1c4"],[49,"d5e4"],[50,"g1e2"],[51,"d6b8"],[52,"d1b3"],[47,"d5d8"],[54,"d4d5"],[55,"c6b8"],[56,"d5d6"],[57,"b8a6"],[58,"a1a6"],[59,"b7a6"],[60,"b5c7"],[55,"c6e7"],[62,"d5d6"],[63,"e7c6"],[64,"b5c7"],[65,"e8d7"],[15,"e7e6"],[67,"a3b5"],[68,"d5d8"],[69,"d4d5"],[70,"e6d5"],[71,"c1f4"],[72,"d8e7"],[73,"f1e2"],[11,"e7e6"],[75,"f1d3"],[76,"d7d5"],[77,"e4e5"],[78,"g8e7"],[79,"h2h4"],[76,"g8f6"],[81,"b1d2"],[82,"f8e7"],[83,"e4e5"],[11,"d7d6"],[85,"d4d5"],[86,"c6b8"],[87,"c1e3"],[86,"c6e5"],[89,"f2f4"],[90,"e5g6"],[91,"h2h4"],[90,"e5d7"],[93,"g1f3"],[7,"e7e5"],[95,"b4b5"],[96,"c6d4"],[97,"c2c3"],[98,"d4e6"],[99,"g1f3"],[3,"d7d6"],[101,"g1f3"],[102,"b8c6"],[103,"d2d4"],[104,"c5d4"],[105,"f3d4"],[106,"g8f6"],[107,"b1c3"],[108,"g7g6"],[109,"f1e2"],[108,"a7a6"],[111,"f1e2"],[102,"g8f6"],[113,"b1c3"],[3,"e7e6"],[115,"g1f3"],[116,"b8c6"],[117,"d2d4"],[118,"c5d4"],[119,"f3d4"],[120,"g8f6"],[121,"b1c3"],[122,"f8e7"],[123,"c1f4"],[122,"f8c5"],[125,"d4c6"],[120,"a7a6"],[127,"b1c3"],[116,"a7a6"],[129,"d2d4"],[130,"c5d4"],[131,"f3d4"],[132,"d8c7"],[133,"b1c3"],[132,"g8f6"],[135,"b1c3"],[116,"d7d5"],[137,"e4d5"],[138,"e6d5"],[139,"f1b5"],[140,"b8c6"],[141,"d2d4"],[140,"c8d7"],[143,"b5d7"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"Sicilian dragon","color":"b","desc":"","start":4,"nodes":[[0,"e2e4"],[1,"c7c5"],[2,"g1f3"],[3,"g7g6"],[4,"d2d4"],[5,"f8g7"],[6,"d4c5"],[7,"d8a5"],[8,"c1d2"],[9,"a5c5"],[10,"b1c3"],[11,"g8f6"],[12,"d2e3"],[13,"c5a5"],[14,"f1d3"],[15,"e8g8"],[14,"d1d2"],[17,"b8c6"],[14,"e3d2"],[19,"a5d8"],[12,"f1d3"],[21,"e8g8"],[10,"d2c3"],[23,"g8f6"],[24,"f1d3"],[25,"e8g8"],[26,"e1g1"],[27,"d7d5"],[28,"e4d5"],[29,"f8d8"],[8,"c2c3"],[31,"a5c5"],[32,"c1e3"],[33,"c5c7"],[34,"f1d3"],[35,"d7d6"],[34,"b1d2"],[37,"g8f6"],[8,"b1d2"],[39,"a5c5"],[40,"f1d3"],[41,"g8f6"],[42,"e1g1"],[43,"e8g8"],[44,"d2b3"],[45,"c5c7"],[40,"d2b3"],[47,"c5c7"],[8,"b1c3"],[49,"g7c3"],[50,"b2c3"],[51,"a5c3"],[52,"c1d2"],[53,"c3c5"],[54,"f1d3"],[55,"d7d6"],[8,"d1d2"],[57,"a5c5"],[58,"f1d3"],[59,"g8f6"],[58,"b1c3"],[61,"b7b6"],[6,"c2c3"],[63,"c5d4"],[64,"c3d4"],[65,"d7d5"],[66,"e4e5"],[67,"c8g4"],[68,"f1e2"],[69,"g4f3"],[70,"e2f3"],[71,"b8c6"],[68,"b1c3"],[73,"b8c6"],[74,"f1e2"],[75,"g8h6"],[76,"h2h3"],[77,"g4f3"],[78,"e2f3"],[79,"e7e6"],[74,"c1e3"],[81,"g8h6"],[68,"h2h3"],[83,"g4f3"],[84,"d1f3"],[85,"b8c6"],[66,"e4d5"],[87,"g8f6"],[88,"b1c3"],[89,"f6d5"],[90,"f1c4"],[91,"d5c3"],[92,"b2c3"],[93,"d8c7"],[88,"f1b5"],[95,"b8d7"],[6,"d4d5"],[97,"d7d6"],[98,"c2c4"],[99,"g8f6"],[98,"b1c3"],[101,"g8f6"],[6,"c1e3"],[103,"g8f6"],[104,"b1c3"],[105,"f6g4"],[106,"d4c5"],[107,"g4e3"],[108,"f2e3"],[109,"d8a5"],[106,"e3f4"],[111,"c5d4"],[112,"f3d4"],[113,"d8b6"],[114,"c3b5"],[115,"d7d6"],[116,"h2h3"],[117,"e7e5"],[4,"c2c3"],[119,"f8g7"],[120,"d2d4"],[121,"c5d4"],[122,"c3d4"],[123,"d7d5"],[124,"e4e5"],[125,"c8g4"],[126,"f1e2"],[127,"b8c6"],[126,"b1c3"],[129,"b8c6"],[130,"f1e2"],[131,"g8h6"],[132,"h2h3"],[133,"g4f3"],[134,"e2f3"],[135,"e7e6"],[4,"f1c4"],[137,"f8g7"],[138,"c2c3"],[139,"e7e6"],[140,"d2d4"],[141,"d7d5"],[142,"e4d5"],[143,"e6d5"],[144,"c4b5"],[145,"c8d7"],[146,"b5d7"],[147,"b8d7"],[148,"e1g1"],[149,"g8e7"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"Benoni vs c4","color":"b","desc":"Built by Opening Lab AI: Lichess database + the author's Chess.com games + Stockfish 18, up to move 10.","start":4,"nodes":[[0,"d2d4"],[1,"g8f6"],[2,"c2c4"],[3,"e7e6"],[4,"b1c3"],[5,"c7c5"],[6,"d4d5"],[7,"e6d5"],[8,"c4d5"],[9,"d7d6"],[10,"e2e4"],[11,"g7g6"],[12,"f2f4"],[13,"f8g7"],[14,"f1b5"],[15,"f6d7"],[14,"g1f3"],[17,"e8g8"],[12,"f1d3"],[19,"f8g7"],[20,"g1e2"],[21,"e8g8"],[12,"g1f3"],[23,"f8g7"],[24,"f1d3"],[25,"c8g4"],[24,"f1e2"],[27,"c8g4"],[12,"c1g5"],[29,"f8g7"],[4,"g1f3",{"a":{"name":"E10 Indian Defense: Anti-Nimzo-Indian"}}],[31,"c7c5",{"a":{"eval":"+0.25","why":"Stockfish's choice"}}],[32,"d4d5"],[33,"e6d5",{"a":{"eval":"+0.73","why":"popular and as good as Stockfish's top move"}}],[34,"c4d5"],[35,"d7d6",{"a":{"eval":"+0.72","why":"popular and as good as Stockfish's top move"}}],[36,"b1c3"],[37,"g7g6",{"a":{"eval":"+0.70","why":"Stockfish's choice","name":"A61 Benoni Defense"}}],[38,"e2e4",{"a":{"name":"A70 Benoni Defense: Classical Variation"}}],[39,"f8g7"],[40,"f1e2"],[41,"c8g4"],[42,"e1g1"],[43,"e8g8"],[38,"c1g5",{"a":{"name":"A61 Benoni Defense: Uhlmann Variation"}}],[45,"f8g7",{"a":{"eval":"+0.48","why":"Stockfish's choice"}}],[46,"e2e4"],[47,"h7h6"],[46,"e2e3"],[49,"h7h6"],[38,"g2g3"],[51,"f8g7"],[52,"f1g2"],[53,"e8g8"],[36,"e2e4"],[55,"c8g4",{"a":{"eval":"+0.88","why":"Stockfish's choice"}}],[56,"b1c3"],[57,"b8d7"],[56,"f1e2"],[59,"g7g6"],[32,"b1c3"],[61,"d7d5",{"a":{"eval":"+0.34","why":"Stockfish's choice","name":"D40 Queen's Gambit Declined: Semi-Tarrasch Defense"}}],[62,"c4d5",{"a":{"name":"D41 Queen's Gambit Declined: Semi-Tarrasch Defense"}}],[63,"e6d5",{"a":{"eval":"+0.41","why":"popular and as good as Stockfish's top move"}}],[64,"c1g5"],[65,"c8e6"],[62,"e2e3"],[67,"b8c6",{"a":{"eval":"+0.21","why":"Stockfish's choice","name":"D32 Tarrasch Defense: Symmetrical Variation"}}],[68,"f1e2"],[69,"d5c4"],[70,"e2c4"],[71,"a7a6"],[68,"a2a3"],[73,"a7a6"],[74,"d4c5"],[75,"f8c5"],[68,"c4d5"],[77,"e6d5"],[62,"c1g5",{"a":{"name":"D40 Queen's Gambit Declined: Semi-Tarrasch Defense, Pillsbury Variation"}}],[79,"c5d4",{"a":{"eval":"+0.27","why":"popular and as good as Stockfish's top move"}}],[80,"f3d4"],[81,"d5c4"],[80,"d1d4"],[83,"b8c6"],[62,"g2g3"],[85,"c5d4"],[86,"f3d4"],[87,"e6e5"],[62,"d4c5"],[89,"f8c5"],[90,"c4d5"],[91,"e6d5"],[90,"c1g5"],[93,"d8b6"],[32,"e2e3"],[95,"d7d5",{"a":{"eval":"+0.19","why":"popular and as good as Stockfish's top move"}}],[96,"b1c3"],[97,"b8c6",{"a":{"eval":"+0.19","why":"Stockfish's choice","name":"D32 Tarrasch Defense: Symmetrical Variation"}}],[98,"f1e2"],[99,"d5c4"],[100,"e2c4"],[101,"a7a6"],[98,"a2a3"],[103,"a7a6"],[104,"d4c5"],[105,"f8c5"],[98,"c4d5"],[107,"e6d5"],[96,"c4d5"],[109,"e6d5"],[32,"g2g3"],[111,"c5d4",{"a":{"eval":"+0.14","why":"Stockfish's choice"}}],[112,"f3d4"],[113,"d7d5",{"a":{"eval":"+0.14","why":"popular and as good as Stockfish's top move"}}],[114,"f1g2"],[115,"e6e5",{"a":{"eval":"+0.18","why":"Stockfish's choice"}}],[116,"d4f3"],[117,"d5d4"],[116,"d4b5"],[119,"d5d4"],[32,"c1g5"],[121,"h7h6",{"a":{"eval":"-0.14","why":"popular and as good as Stockfish's top move"}}],[122,"g5h4"],[123,"g7g5",{"a":{"eval":"-0.67","why":"Stockfish's choice"}}],[124,"h4g3"],[125,"g5g4",{"a":{"eval":"-0.49","why":"Stockfish's choice"}}],[126,"f3e5"],[127,"d7d6"],[126,"f3h4"],[129,"c5d4"],[122,"g5f6"],[131,"d8f6"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"Benoni vs nf3","color":"b","desc":"Built by Opening Lab AI: Lichess database + the author's Chess.com games + Stockfish 18, up to move 8. Author's preferences: c5.","start":4,"nodes":[[0,"d2d4"],[1,"g8f6"],[2,"g1f3"],[3,"e7e6"],[4,"e2e3"],[5,"c7c5"],[6,"c2c3"],[7,"d7d5"],[8,"f1d3"],[9,"b8d7"],[10,"b1d2"],[11,"b7b6"],[12,"e1g1"],[13,"c8b7"],[10,"e1g1"],[15,"b7b6"],[6,"b2b3"],[17,"b7b6"],[18,"c1b2"],[19,"c8b7"],[6,"f1d3"],[4,"c2c4"],[22,"c7c5"],[23,"d4d5"],[24,"g7g6"],[25,"b1c3"],[26,"d7d6"],[23,"e2e3"],[28,"d7d5"],[29,"b1c3"],[30,"b8c6"],[29,"c4d5"],[32,"e6d5"],[23,"b1c3"],[34,"c5d4"],[4,"g2g3"],[36,"c7c5"],[37,"f1g2"],[38,"c5d4"],[39,"f3d4"],[40,"d7d5"],[39,"e1g1"],[42,"d7d5"],[37,"d4c5"],[44,"f8c5"],[45,"f1g2"],[46,"d7d5"],[37,"c2c3"],[48,"b8c6"],[49,"f1g2"],[50,"d7d5"],[4,"c1f4"],[52,"c7c5"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"caro Kann white","color":"w","desc":"Gambit lines.","start":7,"nodes":[[0,"e2e4"],[1,"c7c6"],[2,"d2d4"],[3,"d7d5"],[4,"b1c3"],[5,"d5e4"],[6,"c3e4"],[7,"g8f6"],[8,"e4g5"],[9,"h7h6"],[10,"g5f7"],[11,"e8f7"],[12,"g1f3"],[13,"c6c5"],[14,"d4d5"],[15,"d8d5"],[16,"f1c4"],[17,"d5c4"],[18,"f3e5"],[15,"f7g8"],[20,"c2c4"],[21,"e7e6"],[22,"f1d3"],[23,"e6d5"],[24,"e1g1"],[15,"f6d5"],[26,"c2c4"],[27,"d8a5"],[28,"c1d2"],[15,"d8d6"],[30,"f1e2"],[31,"f6d5"],[32,"e1g1"],[15,"g7g5"],[34,"h2h4"],[35,"g5g4"],[36,"f3e5"],[15,"c8f5"],[38,"g2g4"],[39,"f5g4"],[40,"f3e5"],[41,"f7g8"],[42,"e5g4"],[39,"f6g4"],[44,"f3h4"],[45,"d8d7"],[46,"h1g1"],[47,"h6h5"],[48,"d1f3"],[49,"g7g6"],[50,"h4g6"],[51,"f7g6"],[52,"h2h3"],[13,"b8d7"],[54,"f1d3"],[55,"e7e6"],[56,"e1g1"],[57,"f8d6"],[58,"f1e1"],[59,"h8e8"],[60,"f3e5"],[61,"d6e5"],[62,"d4e5"],[63,"f6d5"],[64,"d1h5"],[65,"f7g8"],[66,"c1h6"],[67,"g7h6"],[68,"h5g6"],[69,"g8h8"],[70,"g6h7"],[69,"g8f8"],[72,"g6h6"],[73,"f8g8"],[74,"d3h7"],[75,"g8f7"],[76,"h6g6"],[77,"f7f8"],[78,"g6g8"],[79,"f8e7"],[80,"g8g7"],[67,"d7f8"],[82,"h6g7"],[83,"g8g7"],[84,"e1e4"],[67,"d8e7"],[86,"h6g5"],[61,"f7g8"],[88,"d1f3"],[89,"d7f8"],[90,"c1h6"],[91,"g7h6"],[92,"f3g3"],[93,"f6g4"],[94,"e1e4"],[95,"h6h5"],[96,"e4g4"],[97,"h5g4"],[98,"g3g4"],[99,"g8h8"],[100,"e5f7"],[93,"g8h8"],[102,"e5f7"],[91,"d6e5"],[104,"d4e5"],[105,"f6h7"],[106,"e1e4"],[107,"g7h6"],[108,"e4g4"],[109,"g8h8"],[110,"f3g3"],[105,"f6d5"],[112,"h6g7"],[13,"c8g4"],[114,"f3e5"],[115,"f7g8"],[116,"f1c4"],[115,"f7e8"],[118,"e5g4"],[13,"c8e6"],[120,"f1d3"],[121,"b8d7"],[122,"e1g1"],[123,"g7g5"],[124,"c1g5"],[125,"h6g5"],[126,"f3g5"],[127,"f7g8"],[128,"g5e6"],[13,"e7e6"],[130,"f1d3"],[131,"f8d6"],[132,"d1e2"],[133,"h8e8"],[134,"f3e5"],[135,"d6e5"],[136,"d4e5"],[137,"f6d5"],[138,"e2h5"],[13,"c8f5"],[140,"f3e5"],[141,"f7g8"],[142,"f1c4"],[143,"e7e6"],[144,"g2g4"],[145,"b7b5"],[146,"c4b3"],[147,"f5e4"],[148,"b3e6"],[149,"g8h7"],[150,"g4g5"],[151,"e4h1"],[152,"g5g6"],[151,"d8e7"],[154,"e6b3"],[155,"h6g5"],[156,"e1g1"],[9,"e7e6"],[158,"g1f3"],[159,"h7h6"],[160,"g5f7"],[161,"e8f7"],[162,"f3e5"],[163,"f7g8"],[164,"e5g6"],[9,"c8f5"],[166,"g1f3"],[167,"h7h6"],[168,"g5f7"],[169,"e8f7"],[170,"f3e5"],[171,"f7g8"],[172,"f1c4"],[173,"e7e6"],[174,"g2g4"],[175,"f5e4"],[176,"c4e6"],[177,"g8h7"],[178,"f2f3"],[179,"e4d5"],[180,"d1d3"],[181,"f6e4"],[182,"e6f5"],[183,"h7g8"],[184,"f3e4"],[173,"f6d5"],[186,"d1h5"],[187,"f5e6"],[188,"h5g6"],[189,"d8d6"],[190,"e1g1"],[191,"b8d7"],[192,"f2f4"],[187,"g7g6"],[194,"e5g6"],[195,"f5g6"],[196,"h5g6"],[197,"f8g7"],[198,"e1g1"],[173,"g8h7"],[200,"g2g4"],[171,"f7e8"],[202,"f1c4"],[203,"e7e6"],[204,"g2g4"],[205,"f5e4"],[206,"f2f3"],[207,"e4d5"],[208,"d1d3"],[7,"c8f5"],[210,"e4g5"],[211,"f5g6"],[212,"g1f3"],[213,"h7h6"],[214,"g5e6"],[215,"f7e6"],[216,"f3e5"],[217,"g6f7"],[218,"f1c4"],[219,"g8f6"],[220,"d1d3"],[221,"b8d7"],[222,"e5f7"],[223,"e8f7"],[224,"d3f5"],[225,"g7g6"],[226,"f5e6"],[227,"f7e8"],[228,"e6f7"],[213,"f7f6"],[230,"g5e6"],[213,"e7e6"],[232,"f1d3"],[233,"g6d3"],[234,"d1d3"],[235,"g8f6"],[236,"f3e5"],[211,"h7h6"],[238,"g5f7"],[239,"e8f7"],[240,"g2g4"],[241,"f5g6"],[242,"g1f3"],[243,"b8d7"],[244,"f1c4"],[245,"e7e6"],[246,"d1e2"],[247,"d8f6"],[248,"f3e5"],[249,"d7e5"],[250,"d4e5"],[245,"f7e8"],[252,"d1e2"],[253,"g8f6"],[254,"c1f4"],[241,"f5e4"],[256,"f2f3"],[257,"e4d5"],[258,"c2c4"],[259,"d5e6"],[260,"f3f4"],[261,"g8f6"],[262,"g1f3"],[263,"e6g4"],[264,"f3e5"],[265,"f7g8"],[266,"e5g4"],[267,"f6g4"],[268,"d1g4"],[211,"e7e6"],[270,"g1e2"],[211,"g8f6"],[272,"g1f3"],[273,"h7h6"],[274,"g5f7"],[275,"e8f7"],[276,"f1c4"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"holloween gambit","color":"w","desc":"","start":9,"nodes":[[0,"e2e4"],[1,"e7e5"],[2,"g1f3"],[3,"g8f6"],[4,"b1c3"],[5,"b8c6"],[6,"f3e5"],[7,"c6e5"],[8,"d2d4"],[9,"e5g6"],[10,"e4e5"],[11,"f6g8"],[12,"f1c4"],[13,"f8b4"],[14,"d1f3"],[15,"d8e7"],[16,"h2h4"],[15,"b4c3"],[18,"b2c3"],[13,"c7c6"],[20,"d1f3"],[21,"d7d5"],[22,"e5d6"],[21,"d8e7"],[24,"e1g1"],[13,"d7d6"],[26,"d1f3"],[27,"c8e6"],[28,"f3b7"],[27,"d8e7"],[30,"e1g1"],[27,"d8d7"],[32,"e1g1"],[33,"d6e5"],[34,"d4e5"],[33,"d7f5"],[36,"f3e3"],[33,"c7c6"],[38,"e5d6"],[39,"f8d6"],[40,"f1e1"],[41,"e8f8"],[42,"c3e4"],[13,"d7d5"],[44,"c4d5"],[45,"c7c6"],[46,"d5b3"],[45,"g8e7"],[48,"c1g5"],[9,"e5c6"],[50,"d4d5"],[51,"c6b8"],[52,"e4e5"],[53,"d8e7"],[54,"d1e2"],[55,"f6g8"],[53,"f6g8"],[57,"d5d6"],[58,"b8c6"],[59,"c3b5"],[60,"c7d6"],[61,"e5d6"],[62,"d8a5"],[63,"c2c3"],[64,"e8d8"],[65,"b2b4"],[66,"a5b6"],[58,"c7d6"],[68,"e5d6"],[69,"d8f6"],[70,"c3b5"],[71,"b8a6"],[72,"f1c4"],[73,"f6e5"],[74,"c1e3"],[75,"g8f6"],[76,"e1g1"],[69,"d8b6"],[78,"c3b5"],[79,"b8a6"],[80,"f1c4"],[81,"g8f6"],[82,"d1e2"],[83,"e8d8"],[84,"c1e3"],[85,"b6a5"],[86,"c2c3"],[51,"c6e5"],[88,"f2f4"],[89,"e5g6"],[90,"e4e5"],[91,"f6g8"],[92,"d1e2"],[93,"f8b4"],[94,"f4f5"],[95,"b4c3"],[96,"b2c3"],[97,"g6e7"],[98,"e2h5"],[99,"e7d5"],[100,"c1g5"],[95,"g6e7"],[102,"c1g5"],[103,"h7h6"],[104,"g5h4"],[103,"f7f6"],[106,"e2h5"],[107,"e8f8"],[108,"e5f6"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"scotch","color":"w","desc":"","start":7,"nodes":[[0,"e2e4"],[1,"e7e5"],[2,"g1f3"],[3,"b8c6"],[4,"d2d4"],[5,"e5d4"],[6,"f3d4"],[7,"f8c5"],[8,"c1e3"],[9,"d8f6"],[10,"d4b5"],[11,"c5e3"],[12,"f2e3"],[13,"f6h4"],[14,"g2g3"],[15,"h4e4"],[16,"b5c7"],[17,"e8d8"],[18,"c7a8"],[19,"e4h1"],[20,"d1d6"],[21,"g8f6"],[22,"d6c7"],[23,"d8e7"],[24,"b1c3"],[21,"g8e7"],[26,"d6c7"],[27,"d8e8"],[28,"b1d2"],[13,"f6b2"],[30,"b1c3"],[31,"b2b4"],[32,"b5c7"],[33,"e8d8"],[34,"d1d2"],[35,"d8c7"],[36,"c3d5"],[35,"a8b8"],[38,"c7b5"],[31,"c6b4"],[40,"a1b1"],[41,"b4c2"],[42,"e1d2"],[43,"c2e3"],[44,"d2e3"],[31,"e8d8"],[46,"a1b1"],[13,"f6d8"],[48,"d1g4"],[49,"g7g6"],[50,"g4f4"],[51,"d7d6"],[52,"f1c4"],[53,"c6e5"],[54,"e1g1"],[9,"c5b6"],[56,"d4f5"],[57,"d8f6"],[58,"e3b6"],[59,"a7b6"],[60,"b1c3"],[61,"g8e7"],[62,"f5e3"],[63,"e8g8"],[64,"f1d3"],[7,"c6d4"],[66,"d1d4"],[67,"d7d6"],[68,"b1c3"],[69,"g8f6"],[70,"c1f4"],[67,"d8f6"],[72,"e4e5"],[73,"f6b6"],[74,"d4b6"],[75,"a7b6"],[76,"b1c3"],[77,"f8b4"],[78,"c1d2"],[67,"c7c5"],[80,"d4d3"],[81,"d7d6"],[82,"b1c3"],[83,"g8f6"],[84,"c1f4"],[81,"g8f6"],[86,"b1c3"],[7,"g8f6"],[88,"b1c3"],[89,"f8b4"],[90,"d4c6"],[91,"b7c6"],[92,"f1d3"],[93,"d7d5"],[94,"e4d5"],[95,"c6d5"],[96,"e1g1"],[93,"e8g8"],[98,"e1g1"],[89,"c6d4"],[100,"d1d4"],[101,"d7d6"],[102,"c1f4"],[103,"f8e7"],[104,"e1c1"],[89,"f8c5"],[106,"c1e3"],[107,"c6d4"],[108,"e3d4"],[7,"d7d6"],[110,"b1c3"],[111,"g8f6"],[112,"c1f4"],[113,"f8e7"],[114,"d1d2"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"Scandinavian","color":"w","desc":"","start":5,"nodes":[[0,"e2e4"],[1,"d7d5"],[2,"e4d5"],[3,"d8d5"],[4,"b1c3"],[5,"d5a5"],[6,"b2b4"],[7,"a5b4"],[8,"a1b1"],[9,"b4d6"],[10,"g1f3"],[11,"c7c6"],[12,"c3e4"],[11,"g8f6"],[14,"d2d4"],[9,"b4a5"],[16,"b1b5"],[5,"d5d8"],[18,"d2d4"],[19,"g8f6"],[20,"f1c4"],[21,"e7e6"],[22,"g1f3"],[23,"f8e7"],[24,"e1g1"],[19,"c7c6"],[26,"f1c4"],[27,"c8f5"],[28,"c4f7"],[29,"e8f7"],[30,"d1f3"],[31,"f7e6"],[32,"c3e2"],[31,"e7e6"],[34,"g2g4"],[35,"d8d4"],[36,"g4f5"],[37,"d4e5"],[38,"c1e3"],[39,"e5f5"],[40,"e1c1"],[31,"g8f6"],[42,"f3f5"],[27,"g8f6"],[44,"g1f3"],[27,"e7e6"],[46,"g1f3"],[19,"e7e6"],[48,"g1f3"],[49,"g8f6"],[50,"f1d3"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"3 nights","color":"w","desc":"","start":7,"nodes":[[0,"e2e4"],[1,"e7e5"],[2,"g1f3"],[3,"b8c6"],[4,"b1c3"],[5,"f8c5"],[6,"f3e5"],[7,"c5f2"],[8,"e1f2"],[9,"c6e5"],[10,"d2d4"],[11,"d8h4"],[12,"g2g3"],[13,"h4f6"],[14,"c1f4"],[15,"e5g6"],[16,"c3d5"],[15,"e5c6"],[18,"c3d5"],[13,"e5g4"],[20,"f2g2"],[11,"d8f6"],[22,"f2g1"],[23,"e5g6"],[24,"h2h4"],[23,"e5c6"],[26,"c3d5"],[11,"e5g6"],[28,"f1e2"],[29,"d7d6"],[30,"h1f1"],[31,"g8f6"],[32,"f2g1"],[31,"g8e7"],[34,"f2g1"],[7,"c6e5"],[36,"d2d4"],[37,"c5d4"],[38,"d1d4"],[39,"d7d6"],[40,"c1f4"],[41,"d8f6"],[42,"d4d2"],[41,"f7f6"],[44,"e1c1"],[39,"d8f6"],[46,"c3b5"],[47,"e8d8"],[48,"d4c5"],[49,"g8e7"],[50,"c5c7"],[49,"c7c6"],[52,"c5f8"],[39,"e5c6"],[54,"d4g7"],[55,"d8f6"],[56,"g7f6"],[37,"c5d6"],[58,"d4e5"],[59,"d6e5"],[60,"f1d3"],[61,"g8f6"],[62,"e1g1"],[63,"e8g8"],[64,"c1g5"],[63,"d7d6"],[66,"c3e2"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"alapin sicilian","color":"b","desc":"","start":3,"nodes":[[0,"e2e4"],[1,"c7c5"],[2,"c2c3"],[3,"g8f6"],[4,"e4e5"],[5,"f6d5"],[6,"d2d4"],[7,"c5d4"],[8,"c3d4"],[9,"b7b6"],[10,"g1f3"],[11,"e7e6"],[12,"b1c3"],[13,"d5c3"],[14,"b2c3"],[15,"d8c7"],[12,"f1c4"],[17,"c8a6"],[10,"b1c3"],[19,"d5c3"],[20,"b2c3"],[21,"e7e6"],[10,"f1c4"],[23,"e7e6"],[24,"c4d5"],[25,"e6d5"],[24,"g1f3"],[27,"c8a6"],[8,"g1f3"],[29,"b8c6"],[30,"c3d4"],[31,"d7d6"],[32,"f1c4"],[33,"d5b6"],[34,"c4b5"],[35,"d6e5"],[36,"f3e5"],[37,"c8d7"],[38,"e5d7"],[39,"d8d7"],[34,"c4b3"],[41,"d6e5"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"london counter with c4","color":"b","desc":"","start":4,"nodes":[[0,"d2d4"],[1,"g8f6"],[2,"c1f4"],[3,"e7e6"],[4,"e2e3"],[5,"c7c5"],[6,"c2c3"],[7,"d7d5"],[8,"g1f3"],[9,"f8d6"],[8,"b1d2"],[11,"f8d6"],[8,"f1d3"],[13,"b8c6"],[6,"g1f3"],[15,"d8b6"],[16,"b2b3"],[17,"d7d5"],[4,"g1f3"],[19,"c7c5"],[20,"e2e3"],[21,"d8b6"],[22,"b2b3"],[23,"b8c6"],[22,"b1c3"],[25,"a7a6"],[22,"d1c1"],[27,"b8c6"],[20,"c2c3"],[29,"d8b6"],[30,"d1b3"],[31,"b8c6"],[32,"e2e3"],[33,"f8e7"],[34,"b1d2"],[35,"d7d5"],[36,"f1e2"],[37,"e8g8"],[30,"d1c2"],[39,"b8c6"],[40,"e2e3"],[41,"f6h5"],[42,"f4g3"],[43,"h5g3"],[44,"h2g3"],[45,"d7d5"],[42,"f4g5"],[47,"h7h6"],[48,"g5h4"],[49,"d7d5"],[4,"b1c3"],[51,"c7c5"],[52,"e2e3"],[53,"d8a5"],[54,"f1d3"],[55,"f6d5"],[56,"g1e2"],[57,"d5f4"],[58,"e2f4"],[59,"d7d5"],[54,"g1f3"],[61,"f6d5"],[62,"d1d2"],[63,"d5f4"],[64,"e3f4"],[65,"d7d5"],[54,"d1d2"],[67,"b8c6"],[52,"d4d5"],[69,"f6d5"],[70,"c3d5"],[71,"e6d5"],[72,"d1d5"],[73,"b8c6"],[74,"e1c1"],[75,"d7d6"],[76,"f4d6"],[77,"f8d6"],[78,"d5d6"],[79,"d8a5"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"Philidor","color":"w","desc":"","start":5,"nodes":[[0,"e2e4"],[1,"e7e5"],[2,"g1f3"],[3,"d7d6"],[4,"d2d4"],[5,"c8g4"],[6,"d4e5"],[7,"g4f3"],[8,"d1f3"],[9,"d6e5"],[10,"f3b3"],[11,"b7b6"],[12,"b1c3"],[13,"g8f6"],[14,"f1c4"],[13,"c7c6"],[16,"c1e3"],[17,"g8f6"],[18,"f1c4"],[5,"e5d4"],[20,"f3d4"],[21,"g8f6"],[22,"b1c3"],[23,"f8e7"],[24,"c1f4"],[25,"e8g8"],[26,"d1d2"],[27,"a7a6"],[28,"e1c1"],[29,"b7b5"],[30,"f1e2"],[21,"f8e7"],[32,"b1c3"],[33,"g8f6"],[34,"c1f4"],[35,"e8g8"],[36,"d1d2"],[37,"a7a6"],[38,"e1c1"],[39,"b7b5"],[40,"f1e2"],[21,"c7c5"],[42,"f1b5"],[43,"c8d7"],[44,"b5d7"],[45,"d8d7"],[46,"d4f5"],[47,"g7g6"],[48,"f5e3"],[49,"f8g7"],[50,"e3c4"],[51,"g7f8"],[52,"b1c3"],[53,"b7b5"],[54,"d1d5"],[55,"d7c6"],[56,"c3b5"],[55,"b8c6"],[58,"c3b5"],[49,"b8c6"],[60,"b1c3"],[61,"f8g7"],[62,"e3c4"],[45,"b8d7"],[64,"d4f5"],[65,"d7e5"],[66,"c1f4"],[67,"g7g6"],[68,"f5e3"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"french counter with b3","color":"w","desc":"","start":4,"nodes":[[0,"e2e4"],[1,"e7e6"],[2,"b2b3"],[3,"d7d5"],[4,"c1b2"],[5,"d5e4"],[6,"b1c3"],[7,"f7f5"],[8,"d2d3"],[9,"e4d3"],[10,"f1d3"],[11,"g8f6"],[12,"d1e2"],[13,"f8e7"],[14,"e1c1"],[15,"e8g8"],[16,"d3f5"],[15,"c8d7"],[18,"g1h3"],[13,"f8b4"],[20,"a2a3"],[13,"f8d6"],[22,"d3f5"],[7,"g8f6"],[24,"d1e2"],[25,"f8e7"],[26,"e1c1"],[27,"e8g8"],[28,"g2g4"],[29,"e6e5"],[30,"g4g5"],[31,"c8g4"],[32,"f2f3"],[33,"e4f3"],[34,"g1f3"],[29,"b8c6"],[36,"g4g5"],[29,"a7a5"],[38,"g4g5"],[39,"f6d5"],[40,"h2h4"],[27,"a7a5"],[42,"g2g4"],[43,"e8g8"],[44,"g4g5"],[45,"f6d5"],[46,"h2h4"],[27,"b8c6"],[48,"c3e4"],[25,"b8c6"],[50,"c3e4"],[25,"f8b4"],[52,"e1c1"],[5,"g8f6"],[54,"e4e5"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"smith morra gambit","color":"w","desc":"","start":5,"nodes":[[0,"e2e4"],[1,"c7c5"],[2,"d2d4"],[3,"c5d4"],[4,"c2c3"],[5,"d4c3"],[6,"b1c3"],[7,"b8c6"],[8,"g1f3"],[9,"e7e6"],[10,"f1c4"],[11,"a7a6"],[12,"e1g1"],[13,"b7b5"],[14,"c4d5"],[15,"c8b7"],[16,"d1e2"],[17,"g8e7"],[18,"h2h4"],[19,"e6d5"],[20,"e4d5"],[21,"c6b8"],[22,"c1f4"],[23,"f7f6"],[24,"c3e4"],[25,"e8f7"],[26,"e4d6"],[27,"f7g8"],[28,"d6b7"],[15,"e6d5"],[30,"e4d5"],[31,"c6e7"],[32,"d5d6"],[33,"c8b7"],[34,"f1e1"],[35,"d8b6"],[36,"f3e5"],[35,"g8f6"],[38,"c1g5"],[35,"f7f6"],[40,"f3h4"],[41,"d8b6"],[42,"d6e7"],[43,"f8e7"],[44,"h4f5"],[33,"g8f6"],[46,"f1e1"],[11,"f8b4"],[48,"e1g1"],[49,"g8e7"],[50,"d1c2"],[51,"e8g8"],[52,"f1d1"],[49,"b4c3"],[54,"b2c3"],[55,"g8e7"],[56,"d1d6"],[57,"e8g8"],[58,"c1a3"],[59,"f8e8"],[60,"f1e1"],[55,"g8f6"],[62,"f1e1"],[11,"g8f6"],[64,"e1g1"],[65,"f8e7"],[66,"e4e5"],[67,"f6g4"],[68,"d1e2"],[65,"f8b4"],[70,"e4e5"],[9,"d7d6"],[72,"f1c4"],[73,"e7e6"],[74,"e1g1"],[75,"g8f6"],[76,"d1e2"],[77,"f8e7"],[78,"f1d1"],[77,"a7a6"],[80,"f1d1"],[75,"f8e7"],[82,"d1e2"],[83,"g8f6"],[84,"f1d1"],[83,"a7a6"],[86,"f1d1"],[75,"a7a6"],[88,"d1e2"],[73,"g8f6"],[90,"e4e5"],[9,"g7g6"],[92,"f1c4"],[93,"f8g7"],[94,"e4e5"],[95,"c6e5"],[96,"f3e5"],[97,"g7e5"],[98,"c4f7"],[99,"e8f7"],[100,"d1d5"],[101,"e7e6"],[102,"d5e5"],[103,"d8f6"],[104,"e5g3"],[95,"e7e6"],[106,"c3b5"],[7,"e7e6"],[108,"g1f3"],[109,"b8c6"],[110,"f1c4"],[111,"a7a6"],[112,"e1g1"],[113,"b7b5"],[114,"c4d5"],[115,"c8b7"],[116,"f1e1"],[115,"e6d5"],[118,"e4d5"],[119,"c6e7"],[120,"d5d6"],[111,"f8b4"],[122,"e1g1"],[123,"g8e7"],[124,"a2a3"],[123,"b4c3"],[126,"b2c3"],[109,"a7a6"],[128,"c1f4"],[109,"f8b4"],[130,"d1d4"],[7,"d7d6"],[132,"g1f3"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"england gambit","color":"b","desc":"","start":2,"nodes":[[0,"d2d4"],[1,"e7e5"],[2,"d4d5"],[3,"f8c5"],[4,"c2c4"],[5,"d7d6"],[6,"b1c3"],[7,"f7f5"],[8,"e2e4"],[9,"g8f6"],[10,"f1d3"],[11,"f6g4"],[10,"c1g5"],[13,"e8g8"],[8,"e2e3"],[15,"a7a5"],[16,"g1f3"],[17,"c8d7"],[6,"e2e4"],[19,"f7f5"],[20,"b1c3"],[21,"g8f6"],[22,"f1d3"],[23,"e8g8"],[24,"g1f3"],[25,"c5d4"],[22,"c1g5"],[27,"e8g8"],[28,"f1d3"],[29,"c5f2"],[28,"g1f3"],[31,"f5e4"],[20,"f1d3"],[33,"f5e4"],[34,"d3e4"],[35,"d8h4"],[36,"d1f3"],[37,"c5f2"],[38,"f3f2"],[39,"h4e4"],[36,"d1e2"],[41,"c5f2"],[42,"e2f2"],[43,"h4e4"],[4,"e2e4"],[45,"d7d6"],[46,"g1f3"],[47,"f7f5"],[48,"f1d3"],[49,"f5e4"],[50,"d3e4"],[51,"g8f6"],[52,"c1g5"],[53,"c5f2"],[52,"b1c3"],[55,"e8g8"],[48,"b1c3"],[57,"g8f6"],[58,"c1g5"],[59,"e8g8"],[60,"f1d3"],[61,"f5f4"],[58,"f1d3"],[63,"e8g8"],[64,"e1g1"],[65,"c5b4"],[64,"c1g5"],[67,"f5f4"],[48,"c1g5"],[69,"g8f6"],[70,"f1d3"],[71,"f5e4"],[72,"d3e4"],[73,"c5f2"],[74,"e1f2"],[75,"f6e4"],[76,"f2g1"],[77,"e4g5"],[78,"f3g5"],[79,"d8g5"],[74,"e1f1"],[81,"f2b6"],[72,"g5f6"],[83,"g7f6"],[70,"b1c3"],[85,"e8g8"],[86,"f1d3"],[87,"h7h6"],[88,"g5f6"],[89,"d8f6"],[46,"c2c4"],[46,"b1c3"],[92,"f7f5"],[93,"g1f3"],[94,"g8f6"],[95,"c1g5"],[96,"e8g8"],[97,"f1d3"],[98,"f5f4"],[95,"f1d3"],[100,"e8g8"],[101,"e1g1"],[102,"c5b4"],[101,"c1g5"],[104,"f5f4"],[93,"f1d3"],[106,"f5f4"],[107,"g1f3"],[108,"g8f6"],[109,"e1g1"],[110,"a7a6"],[109,"h2h3"],[112,"e8g8"],[2,"d4e5"],[114,"d7d6"],[115,"g1f3"],[116,"b8c6"],[117,"e5d6"],[118,"f8d6"],[119,"b1c3"],[120,"g8f6"],[119,"e2e3"],[122,"g8f6"],[117,"c1f4"],[124,"c8g4"],[125,"e5d6"],[126,"d8f6"],[127,"d6d7"],[128,"g4d7"],[129,"f4c1"],[130,"e8c8"],[131,"b1d2"],[132,"g7g5"],[129,"f4c7"],[134,"f6b2"],[135,"b1d2"],[136,"c6b4"],[129,"d1c1"],[138,"f6g6"],[139,"f4c7"],[140,"a8c8"],[127,"f4c1"],[142,"e8c8"],[143,"c2c3"],[144,"f6g6"],[143,"b1d2"],[146,"f8d6"],[127,"d1c1"],[148,"f8d6"],[149,"f4d6"],[150,"f6d6"],[151,"b1c3"],[152,"e8c8"],[151,"b1d2"],[154,"e8c8"],[125,"b1d2"],[156,"d6e5"],[157,"f3e5"],[158,"d8f6"],[159,"e5g4"],[160,"f6f4"],[161,"e2e3"],[162,"f4b4"],[159,"e5c6"],[164,"f6f4"],[165,"c6a5"],[166,"e8c8"],[165,"g2g3"],[168,"f4f6"],[117,"c1g5"],[170,"d8d7"],[171,"e5d6"],[172,"f8d6"],[173,"b1c3"],[174,"h7h6"],[175,"g5h4"],[176,"d6b4"],[173,"e2e3"],[178,"g8e7"],[179,"f1b5"],[180,"e7g6"],[171,"b1c3"],[182,"d6e5"],[183,"d1d7"],[184,"c8d7"],[185,"e1c1"],[186,"f7f6"],[183,"e2e4"],[188,"f7f6"],[189,"g5e3"],[190,"d7d1"],[115,"e5d6"],[192,"f8d6"],[193,"b1c3"],[194,"b8c6"],[195,"g1f3"],[196,"c8g4"],[197,"e2e3"],[198,"d8e7"],[199,"f1e2"],[200,"e8c8"],[201,"c1d2"],[202,"c8b8"],[197,"h2h3"],[204,"g4h5"],[205,"g2g4"],[206,"h5g6"],[207,"f1g2"],[208,"h7h5"],[205,"c1g5"],[210,"f7f6"],[211,"g5h4"],[212,"d8e7"],[211,"g5d2"],[214,"d8d7"],[205,"e2e3"],[216,"g8f6"],[217,"f1e2"],[218,"e8g8"],[197,"c1g5"],[220,"f7f6"],[221,"g5h4"],[222,"d8e7"],[223,"e2e3"],[224,"e8c8"],[197,"e2e4"],[226,"d8d7"],[227,"f1e2"],[228,"e8c8"],[195,"e2e4"],[230,"d8e7"],[231,"g1f3"],[232,"g8f6"],[233,"f1d3"],[234,"c8g4"],[231,"f1d3"],[236,"g8f6"],[237,"g1f3"],[238,"c8g4"],[237,"c1g5"],[240,"c8e6"],[193,"g1f3"],[242,"d8e7"],[243,"e2e3"],[244,"g8f6"],[245,"f1d3"],[246,"c8g4"],[245,"f1e2"],[248,"b8c6"],[243,"b1c3"],[250,"g8f6"],[251,"c1g5"],[252,"d6b4"],[251,"e2e3"],[254,"e8g8"],[243,"c1g5"],[256,"f7f6"],[257,"g5h4"],[258,"b8c6"],[259,"e2e3"],[260,"c8g4"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"pirc","color":"w","desc":"","start":2,"nodes":[[0,"e2e4"],[1,"d7d6"],[2,"d2d4"],[3,"g8f6"],[4,"b1c3"],[5,"g7g6"],[3,"g7g6"],[7,"b1c3"],[8,"g8f6"],[9,"f1c4"],[10,"f8g7"],[11,"d1e2"],[12,"b8c6"],[13,"e4e5"],[14,"c6d4"],[15,"e5f6"],[16,"d4e2"],[17,"f6g7"],[18,"h8g8"],[19,"g1e2"],[20,"g8g7"],[21,"c1h6"],[22,"g7g8"],[23,"h2h4"],[24,"c7c6"],[25,"e1c1"],[8,"f8g7"],[27,"f1c4"],[28,"g8f6"],[29,"d1e2"],[3,"c7c6"],[31,"b1c3"],[32,"g8f6"],[33,"f2f4"],[34,"d8a5"],[35,"c1d2"],[36,"a5c7"],[37,"g1f3"],[36,"e7e5"],[39,"g1f3"],[36,"a5b6"],[41,"e4e5"],[42,"d6e5"],[43,"f4e5"],[32,"d8c7"],[45,"f2f4"],[46,"e7e5"],[47,"g1f3"],[32,"g7g6"],[49,"f1c4"],[50,"f8g7"],[51,"c4b3"],[32,"b8d7"],[53,"f2f4"],[54,"d8c7"],[55,"e4e5"],[56,"d6e5"],[57,"f4e5"],[56,"d6d5"],[59,"g1f3"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"},{"name":"elephant gambit","color":"b","desc":"","start":4,"nodes":[[0,"e2e4"],[1,"e7e5"],[2,"g1f3"],[3,"d7d5"],[4,"e4d5"],[5,"e5e4"],[6,"f3d4"],[7,"d8d5"],[8,"d4b3"],[9,"d5e5"],[10,"b1c3"],[11,"g8f6"],[12,"f1e2"],[13,"b8c6"],[14,"e1g1"],[15,"f8d6"],[16,"g2g3"],[17,"c8h3"],[12,"f1c4"],[19,"b8c6"],[10,"f1e2"],[21,"g8f6"],[22,"b1c3"],[23,"b8c6"],[22,"e1g1"],[25,"f8d6"],[26,"g2g3"],[27,"c8h3"],[8,"c2c3"],[29,"b8c6"],[30,"d4c6"],[31,"d5c6"],[6,"d1e2"],[33,"g8f6"],[34,"d2d3"],[35,"d8d5"],[36,"b1c3"],[37,"f8b4"],[38,"c1d2"],[39,"b4c3"],[40,"d2c3"],[41,"e8g8"],[42,"c3f6"],[43,"e4f3"],[42,"d3e4"],[45,"f6e4"],[46,"a1d1"],[47,"d5c6"],[46,"e2d3"],[49,"e4c3"],[50,"b2c3"],[51,"d5a5"],[50,"d3c3"],[53,"f8e8"],[38,"f3d2"],[55,"b4c3"],[56,"b2c3"],[57,"d5c6"],[38,"d3e4"],[59,"d5e4"],[60,"c1d2"],[61,"e4e2"],[62,"f1e2"],[63,"e8g8"],[36,"b1d2"],[65,"b8c6"],[66,"d3e4"],[67,"d5e6"],[68,"e2c4"],[69,"e6e7"],[70,"f1d3"],[71,"c8e6"],[72,"c4b5"],[73,"e8c8"],[74,"e1g1"],[75,"a7a6"],[76,"b5a4"],[77,"e7b4"],[68,"c2c3"],[79,"f8c5"],[66,"d2e4"],[81,"c8e6"],[82,"e4f6"],[83,"g7f6"],[84,"e2e4"],[85,"d5e4"],[86,"d3e4"],[87,"c6b4"],[88,"f1d3"],[89,"e8c8"],[36,"d3e4"],[91,"d5e4"],[34,"b1c3"],[93,"f8e7"],[94,"c3e4"],[95,"e8g8"],[96,"e4f6"],[97,"e7f6"],[98,"d2d4"],[99,"d8d5"],[98,"e2c4"],[101,"f8e8"],[98,"e2d3"],[103,"b8a6"],[98,"d2d3"],[105,"f8e8"],[96,"d2d3"],[107,"f6d5"],[108,"c1d2"],[109,"f8e8"],[108,"c1e3"],[111,"f7f5"],[4,"f3e5"],[113,"g8f6"],[114,"e4d5"],[115,"d8d5"],[116,"d2d4"],[117,"b8c6"],[118,"e5c6"],[119,"d5c6"],[120,"b1c3"],[121,"f8b4"],[122,"f1b5"],[123,"c6b5"],[122,"c1d2"],[125,"e8g8"],[126,"d1f3"],[127,"f8e8"],[128,"f1e2"],[129,"b4c3"],[130,"d2c3"],[131,"e8e2"],[132,"f3e2"],[133,"c8g4"],[134,"f2f3"],[135,"a8e8"],[134,"e2d3"],[137,"c6g2"],[126,"f1e2"],[139,"c6g2"],[120,"c2c4"],[141,"c8g4"],[142,"f2f3"],[143,"e8c8"],[144,"f3g4"],[145,"f8b4"],[146,"b1c3"],[147,"h8e8"],[148,"f1e2"],[149,"c6g2"],[148,"e1f2"],[151,"d8d4"],[152,"d1d4"],[153,"b4c5"],[152,"d1f3"],[155,"f6g4"],[118,"f1c4"],[157,"d5g2"],[116,"e5f3"],[159,"b8c6"],[160,"f1e2"],[161,"c8g4"],[162,"b1c3"],[163,"d5h5"],[164,"e1g1"],[165,"e8c8"],[166,"d2d3"],[167,"f8d6"],[168,"h2h3"],[169,"g4h3"],[170,"g2h3"],[171,"h5h3"],[166,"h2h3"],[173,"g4h3"],[174,"g2h3"],[175,"h5h3"],[176,"f3h2"],[177,"h7h5"],[176,"f3g5"],[179,"h3h4"],[180,"g5f7"],[181,"d8d4"],[180,"d2d3"],[183,"f8d6"],[184,"f2f4"],[185,"h4g3"],[184,"g5f3"],[187,"h4g4"],[188,"g1h1"],[189,"g4h3"],[190,"h1g1"],[191,"c6d4"],[164,"h2h3"],[193,"e8c8"],[164,"d2d3"],[195,"e8c8"],[162,"e1g1"],[197,"e8c8"],[160,"b1c3"],[199,"d5h5"],[200,"f1e2"],[201,"c8g4"],[202,"e1g1"],[203,"f8d6"],[202,"h2h3"],[205,"e8c8"],[202,"d2d3"],[207,"e8c8"],[116,"d1e2"],[209,"f8c5"],[210,"e5g6"],[211,"c8e6"],[212,"g6h8"],[213,"b8c6"],[214,"b1c3"],[215,"d5f5"],[216,"d2d3"],[217,"e8c8"],[209,"d5e6"],[114,"d2d4"],[220,"f6e4"],[221,"f1d3"],[222,"f8d6"],[223,"e1g1"],[224,"e8g8"],[225,"f1e1"],[226,"f7f5"],[227,"f2f3"],[228,"b8c6"],[229,"f3e4"],[230,"f5e4"],[231,"d3f1"],[232,"d8f6"],[231,"e5c6"],[234,"b7c6"],[235,"d3f1"],[236,"d8h4"],[237,"g2g3"],[238,"d6g3"],[239,"h2g3"],[240,"h4g3"],[241,"g1h1"],[242,"f8f2"],[227,"c2c4"],[244,"b8c6"],[225,"f2f3"],[246,"e4c5"],[247,"d4c5"],[248,"d6e5"],[247,"d3e2"],[250,"c5e6"],[247,"e5f7"],[252,"f8f7"],[247,"f3f4"],[254,"c5d3"],[225,"c2c4"],[256,"c7c5"],[257,"c4d5"],[258,"e4f6"],[259,"c1g5"],[260,"c5d4"],[4,"b1c3"],[262,"d5d4"],[263,"c3d5"],[264,"c7c6"],[265,"f3e5"],[266,"c6d5"],[263,"c3e2"],[268,"f7f6"],[269,"e2g3"],[270,"c8e6"],[271,"f1b5"],[272,"c7c6"],[273,"b5a4"],[274,"b8a6"],[275,"a4b3"],[276,"a6c5"],[277,"b3e6"],[278,"c5e6"],[275,"e1g1"],[280,"a6c5"],[269,"d2d3"],[282,"c7c5"],[263,"c3b1"],[284,"b8c6"],[285,"f1b5"],[286,"d8f6"],[285,"d2d3"],[288,"h7h6"],[285,"f1c4"],[290,"f8d6"]],"rootFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"}];
 
 // ===================================================================
 // Opening Lab — app code
@@ -3836,6 +3839,41 @@ function download(name, text, type = 'text/plain') {
 }
 async function copyText(t) { try { await navigator.clipboard.writeText(t); toast('Copied to clipboard'); } catch (e) { toast('Copy blocked — select the text and copy manually'); } }
 
+// ---------- Lichess connect (OAuth, PKCE) ----------
+// To make "Connect Lichess" work, register the app once at lichess.org/account/oauth/app/create
+// with redirect URI https://opening-lab-chess.netlify.app/ (scopes: study:read, study:write)
+// and paste its client id in LICHESS_CLIENT_ID below. Until then the button explains this
+// and the manual token field in Settings still works.
+const LICHESS_CLIENT_ID = '';
+const LICHESS_SCOPES = 'study:read study:write';
+const lichessRedirectUri = () => location.origin + location.pathname;
+async function lichessConnect() {
+  if (!LICHESS_CLIENT_ID) { toast('Lichess connect isn\'t set up yet — the site needs a Lichess OAuth app registered for it first (one-time setup). The token field below still works.', 6000); return; }
+  try {
+    const rand = [...crypto.getRandomValues(new Uint8Array(48))].map(b => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~'[b % 66]).join('');
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rand));
+    const challenge = btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    localStorage.setItem('openingLab.lichessPkce', rand);
+    const u = new URL('https://lichess.org/oauth');
+    u.search = new URLSearchParams({ response_type: 'code', client_id: LICHESS_CLIENT_ID, redirect_uri: lichessRedirectUri(), scope: LICHESS_SCOPES, code_challenge_method: 'S256', code_challenge: challenge });
+    location.href = u.toString();
+  } catch (e) { toast('Could not start Lichess connect in this browser — paste a token below instead.'); }
+}
+// after returning from lichess.org with ?code=... — exchange it for a token, once
+async function lichessCallback() {
+  const q = new URLSearchParams(location.search); const code = q.get('code');
+  if (!code) return;
+  const verifier = localStorage.getItem('openingLab.lichessPkce');
+  localStorage.removeItem('openingLab.lichessPkce');
+  history.replaceState(null, '', location.pathname);
+  if (!LICHESS_CLIENT_ID || !verifier) return;
+  try {
+    const r = await fetch('https://lichess.org/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: LICHESS_CLIENT_ID, redirect_uri: lichessRedirectUri(), code_verifier: verifier }) });
+    const j = await r.json(); if (!j.access_token) throw 0;
+    Store.S.lichessToken = j.access_token; Store.save(); exCache.clear(); toast('Connected to Lichess ✓');
+  } catch (e) { toast('Lichess connect failed — try again, or paste a token in Settings.'); }
+}
+
 // ---------- storage ----------
 const DEFAULT_SETTINGS = { lichessToken: '', chesscomUser: '', explorerDb: 'lichess', myTc: 'all', myPeriod: 'all', myColor: 'both', ratings: [1600, 1800, 2000, 2200, 2500], speeds: ['blitz', 'rapid', 'classical'], depth: 'normal', liveDepth: 22, months: 3, showExplorer: true, showEngine: true };
 const Store = {
@@ -3844,7 +3882,7 @@ const Store = {
     try { this.data = JSON.parse(localStorage.getItem(this.key) || 'null'); } catch (e) { this.data = null; }
     if (!this.data) this.data = { files: [], settings: {}, games: [] };
     this.data.settings = { ...DEFAULT_SETTINGS, ...this.data.settings };
-    this.data.files ||= []; this.data.games ||= [];
+    this.data.files ||= []; this.data.games ||= []; this.data.savedGames ||= []; this.data.dismissedPrep ||= [];
   },
   // games live in IndexedDB (much larger quota than localStorage)
   idb() { return this._db ||= new Promise((res, rej) => { try { const r = indexedDB.open('openingLab', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }); },
@@ -3912,8 +3950,14 @@ function drillLines(tree, from = 'root') {
     }
     out.push(...ext);
   }
-  return out;
+  // dedupe: several move orders transposing to the same positions are one drill, not many
+  const seenK = new Set();
+  return out.filter(l => { const k = l.map(id => fenKey(tree.nodes[id].fen)).join('|'); if (seenK.has(k)) return false; seenK.add(k); return true; });
 }
+// the node that actually continues a position: a transposed leaf continues through its twin
+function effNode(tree, node) { const tw = twinOf(tree, node.id); return tw ? tree.nodes[tw] : node; }
+// canonical key for a drill line: the sequence of positions it visits (node ids differ across transpositions)
+function lineKey(f, l) { return f.id + '|' + l.map(id => fenKey(f.tree.nodes[id].fen)).join('|'); }
 function allLines(tree, from = 'root') {
   const out = [];
   (function walk(id, acc) { const n = tree.nodes[id]; const a = [...acc, id]; if (!n.children.length) out.push(a); else n.children.forEach(c => walk(c, a)); })(from, []);
@@ -4226,7 +4270,7 @@ class Board {
   constructor(el, { onMove, movable, premoveColor, onPremove } = {}) {
     this.el = el; el.classList.add('board'); this.onMove = onMove; this.movable = movable || (() => true);
     this.premoveColor = premoveColor || (() => null); this.onPremove = onPremove;
-    this.orientation = 'w'; this.fen = START; this.last = null; this.sel = null; this.dests = []; this.arrows = []; this.base = []; this.marks = []; this.premove = null; this.preSel = false;
+    this.orientation = 'w'; this.fen = START; this.last = null; this.sel = null; this.dests = []; this.arrows = []; this.base = []; this.user = []; this.userMarks = []; this._dragArrow = null; this.marks = []; this.premove = null; this.preSel = false;
     this.sqEls = [];
     for (let i = 0; i < 64; i++) { const d = document.createElement('div'); d.className = 'sq'; el.append(d); this.sqEls.push(d); }
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); this.svg.setAttribute('viewBox', '0 0 8 8'); this.svg.classList.add('arrows'); el.append(this.svg);
@@ -4246,13 +4290,16 @@ class Board {
   set(fen, last = null, keepArrows = false, silent = false) {
     const prev = this.fen;
     if (!silent && last && prev !== fen && this.el.offsetParent !== null) Sound.forMove(prev, fen, last);
-    this.fen = fen; this.last = last; this.sel = null; this.dests = []; this.preSel = false; this.marks = []; this.badge = null; if (!keepArrows) { this.arrows = []; this.base = []; } this.render();
+    this.fen = fen; this.last = last; this.sel = null; this.dests = []; this.preSel = false; this.marks = []; this.badge = null; if (!keepArrows) { this.arrows = []; this.base = []; this.user = []; this.userMarks = []; this._dragArrow = null; } this.render();
   }
   setOrientation(c) { if (this.orientation !== c) { this.orientation = c; this.render(); } }
   flip() { this.orientation = this.orientation === 'w' ? 'b' : 'w'; this.render(); }
   setArrows(a) { this.arrows = a || []; this.drawArrows(); }
   // repertoire arrows: a separate layer the engine arrow never overwrites
   setBase(a) { this.base = a || []; this.drawArrows(); }
+  // user-drawn arrows (Chess.com-style): their own layer, cleared on the next move / board set
+  setUserArrows(a) { this.user = a || []; this.drawArrows(); }
+  clearUser() { this.user = []; this.userMarks = []; this._dragArrow = null; this.render(); }
   setMarks(m) { this.marks = m || []; this.render(); }
   setBadge(b) { this.badge = b || null; this.render(); }
   render() {
@@ -4269,6 +4316,7 @@ class Board {
       if (this.dests.includes(sq)) { d.classList.add('dest'); if (pm[sq]) d.classList.add('cap'); }
       if (this.premove && (sq === this.premove.from || sq === this.premove.to)) d.classList.add('pre');
       if (this.marks.includes(sq)) d.classList.add('mark');
+      if (this.userMarks.includes(sq)) d.classList.add('umark');
       const bdg = this.badge && this.badge.sq === sq ? `<span class="bdg ${this.badge.cls}">${{ book: '📖', best: '★', excellent: '!', good: '✓', inaccuracy: '?!', mistake: '?', miss: '✗', blunder: '??' }[this.badge.cls] || ''}</span>` : '';
       let html = '';
       if (c === 0) html += `<span class="coord r">${rk}</span>`;
@@ -4285,10 +4333,10 @@ class Board {
     for (const [k, v] of Object.entries(cols)) s += `<marker id="ah-${k}-${this.el.id}" markerWidth="4" markerHeight="4" refX="2.2" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="${v}"/></marker>`;
     s += '</defs>';
     const same = (a, b) => a.from === b.from && a.to === b.to;
-    const list = [...this.base, ...this.arrows.filter(a => !(a.color === 'g' && this.base.some(b => same(a, b))))];
+    const list = [...this.base, ...this.arrows.filter(a => !(a.color === 'g' && this.base.some(b => same(a, b)))), ...this.user, ...(this._dragArrow ? [this._dragArrow] : [])];
     for (const a of list) {
       const [x1, y1] = ctr(a.from), [x2, y2] = ctr(a.to); const k = a.color || 'g';
-      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy); const ex = x2 - dx / L * .35, ey = y2 - dy / L * .35;
+      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy); if (!L) continue; const ex = x2 - dx / L * .35, ey = y2 - dy / L * .35;
       s += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${cols[k]}" stroke-width="${a.w || .17}" stroke-linecap="round" opacity="${a.op || .8}" marker-end="url(#ah-${k}-${this.el.id})"/>`;
     }
     this.svg.innerHTML = s;
@@ -4297,6 +4345,33 @@ class Board {
     const r = this.el.getBoundingClientRect(); const c = Math.floor((x - r.left) / (r.width / 8)), rw = Math.floor((y - r.top) / (r.height / 8));
     if (c < 0 || c > 7 || rw < 0 || rw > 7) return null; return this.sqName(rw * 8 + c);
   }
+  _rightDown(e) {
+    // Chess.com-style: right-click drag draws an arrow, right-click a square highlights it.
+    // (On a Mac trackpad, two-finger click / Ctrl-click also arrives as button 2.)
+    // Shift = red arrow, Alt/Option = blue arrow, otherwise green. Drawing the same arrow
+    // again removes it. Arrows clear on the next move / board set (see set()).
+    this.sel = null; this.dests = []; if (this.premove) { this.premove = null; this.onPremove && this.onPremove(null); } this.render();
+    const from = this._sqAt(e.clientX, e.clientY); if (!from) return;
+    const color = e.shiftKey ? 'r' : (e.altKey ? 'b' : 'g');
+    let to = from;
+    const move = ev => { const sq = this._sqAt(ev.clientX, ev.clientY); if (sq && sq !== to) { to = sq; this._dragArrow = { from, to, color }; this.drawArrows(); } };
+    const up = ev => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel);
+      this._dragArrow = null;
+      const end = this._sqAt(ev.clientX, ev.clientY);
+      if (end && end !== from) {
+        const a = { from, to: end, color };
+        const i = this.user.findIndex(x => x.from === a.from && x.to === a.to && x.color === a.color);
+        if (i >= 0) this.user.splice(i, 1); else this.user.push(a);
+      } else {
+        const i = this.userMarks.indexOf(from);
+        if (i >= 0) this.userMarks.splice(i, 1); else this.userMarks.push(from);
+      }
+      this.render();
+    };
+    const cancel = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); this._dragArrow = null; this.drawArrows(); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', cancel);
+  }
   _legal(from) { try { return new Chess(this.fen).moves({ square: from, verbose: true }).map(m => m.to); } catch (e) { return []; } }
   // squares a piece could go to on your next turn (used for premoves while the opponent is thinking)
   _preDests(from, color) {
@@ -4304,7 +4379,7 @@ class Board {
   }
   _down(e) {
     e.preventDefault(); // stops Safari from selecting/dragging the piece as text
-    if (e.button === 2) { this.sel = null; this.dests = []; if (this.premove) { this.premove = null; this.onPremove && this.onPremove(null); } this.render(); return; }
+    if (e.button === 2 || (e.ctrlKey && e.button === 0)) { this._rightDown(e); return; }
     if (this.promoEl.classList.contains('on')) return;
     const sq = this._sqAt(e.clientX, e.clientY); if (!sq) return;
     if (this.sel && this.dests.includes(sq)) { this._try(this.sel, sq); return; }
@@ -4849,7 +4924,7 @@ function markPracticed() {
   s.count = s.last === todayStr(new Date(Date.now() - DAY)) ? s.count + 1 : 1; s.last = t; s.best = Math.max(s.best || 0, s.count); Store.data.streak = s; Store.save();
 }
 const Drill = {
-  sel: null, mode: 'learn', order: 'seq', timer: 0, line: null, f: null, pos: 0, failed: false, active: false, stats: { ok: 0, bad: 0, lines: 0 }, waiting: false,
+  sel: null, mode: 'learn', order: 'seq', timer: 0, dailyCap: 36, line: null, f: null, pos: 0, failed: false, active: false, stats: { ok: 0, bad: 0, lines: 0 }, waiting: false,
   file() { return this.f || this.selFiles()[0] || null; },
   selFiles() {
     const F = Store.data.files; const s = this.sel || '';
@@ -4884,7 +4959,7 @@ const Drill = {
         <div style="margin-top:10px"><div id="dr-prog"></div><div class="small muted" id="dr-progt" style="margin-top:4px"></div></div>
       </div>
       <div class="card"><div id="dr-from" class="dr-from" style="display:none"></div><div class="status" id="dr-status">Pick what to drill and press Start.</div><div class="prog" id="dr-tbar" style="margin-top:8px;display:none"><div style="background:var(--inacc)"></div></div><div id="dr-msg" class="small muted" style="margin-top:4px"></div><div id="dr-note"></div></div>
-      <div class="card small muted">How it works: the app plays your opponent's moves from your files; you play yours. Moves you get right come back less often (spaced repetition); misses come back right away. Any move in your file counts as correct. <b>📅 Daily review</b> collects everything due today from all your files — do it daily to keep your 🔥 streak. Lines marked "Must know" in Repertoire come up 3× as often, "Rare" ones less.</div>
+      <div class="card small muted">How it works: the app plays your opponent's moves from your files; you play yours. Moves you get right come back less often (spaced repetition); misses come back right away. Any move in your file counts as correct. <b>📅 Daily review</b> collects the most urgent moves due today (up to 36 a day) from all your files — do it daily to keep your 🔥 streak. Lines marked "Must know" in Repertoire come up 3× as often, "Rare" ones less.</div>
     </div>`;
     this.board = new Board($('#drill-board'), { onMove: u => this.onUser(u), movable: () => this.active && !this.waiting && this.view == null });
     $('#drill-nav').innerHTML = `<button data-a="start" title="First move of the line">⏮</button><button data-a="back" title="Previous move (←)">◀</button><button data-a="fwd" title="Next move (→)">▶</button><button data-a="end" title="Back to where you are (↓)">⏭</button><button data-a="flip" title="Flip board">⇅</button>`;
@@ -4902,7 +4977,7 @@ const Drill = {
       const exp = this.f.tree.nodes[this.line[this.pos + 1]];
       $('#dr-msg').innerHTML = this.hl >= 2 ? `Your file plays <b>${esc(exp.san)}</b>.` : `Hint: it's a <b>${pieceOf(exp.san)}</b> move (highlighted). Press Hint again to see the move.`;
     };
-    $('#dr-skip').onclick = () => { if (this.active) { (this.done ||= new Set()).add(this.f.id + ':' + this.line[this.line.length - 1]); this.completed = false; this.nextLine(); } };
+    $('#dr-skip').onclick = () => { if (this.active) { (this.done ||= new Set()).add(this.f.id + ':' + fenKey(this.f.tree.nodes[this.line[this.line.length - 1]].fen)); this.completed = false; this.nextLine(); } };
     $('#dr-opts').onclick = e => { const b = e.target.closest('[data-sel]'); if (!b) return; this.sel = b.dataset.sel; this.stop(); this.f = null; this.showFrom(); this.renderPick(); this.renderProg(); const f = this.file(); this.board.setOrientation(f?.color || 'w'); this.board.set(START); $('#dr-status').textContent = 'Press Start.'; $('#dr-msg').textContent = ''; };
     $$('input[name=drm]').forEach(r => r.onchange = () => { this.mode = r.value; });
     $$('input[name=dro]').forEach(r => r.onchange = () => { this.order = r.value; });
@@ -4937,7 +5012,7 @@ const Drill = {
     if (!F.length) { this.sel = null; }
     else {
       const due = F.reduce((a, f) => a + drillStats(f).reviewDue, 0);
-      opts.push({ v: 'daily', ic: '📅', t: 'Daily review', d: `everything due today · ${due} move${due === 1 ? '' : 's'}` });
+      opts.push({ v: 'daily', ic: '📅', t: 'Daily review', d: `up to ${this.dailyCap} today · ${due} due` });
       const nbAll = Notebook.list().filter(x => !x.mastered).length; if (nbAll || this.sel === 'notebook') opts.push({ v: 'notebook', ic: '📓', t: 'Mistake notebook', d: `${Notebook.due().length} due of ${nbAll} position${nbAll === 1 ? '' : 's'}` });
       if (Store.data.games.length && !GameMoves.ready()) { opts.push({ v: 'games', ic: '📉', t: 'Left prep in lost games', d: 'checking your games…' }); GameMoves.warm().then(() => { if (Cur === 'drill' && !this.active) this.onShow(); }); }
       else if (Store.data.games.length) { const gd = this.gameDevs(); const ng = new Set([...gd.values()].flatMap(d => d.games.map(x => x.id))).size; opts.push({ v: 'games', ic: '📉', t: 'Left prep in lost games', d: `${gd.size} position${gd.size === 1 ? '' : 's'} · ${ng} game${ng === 1 ? '' : 's'}` }); }
@@ -4980,17 +5055,18 @@ const Drill = {
   items() {
     const out = [];
     if (this.sel === 'scout') return Scout.items();
+    const seenIt = new Set();
     if (this.sel === 'games') {
       for (const d of this.gameDevs().values()) {
         const f = d.f; const sid = fileStart(f); const toP = pathTo(f.tree, d.pid).map(n => n.id);
         let pre = toP.indexOf(sid); if (pre < 0) pre = 0;
-        for (const e of d.expect) for (const l of allLines(f.tree, e)) out.push({ f, l: [...toP, ...l], pre, gw: d.games.length, dev: d });
+        for (const e of d.expect) for (const l of allLines(f.tree, e)) { const it = { f, l: [...toP, ...l], pre, gw: d.games.length, dev: d }; if (!seenIt.has(lineKey(f, it.l))) { seenIt.add(lineKey(f, it.l)); out.push(it); } }
       }
       return out;
     }
     for (const f of this.selFiles()) {
       const sid = fileStart(f); const prefix = pathTo(f.tree, sid).map(n => n.id).slice(0, -1);
-      for (const l of drillLines(f.tree, sid)) { const full = [...prefix, ...l]; if (userNodesOfLine(f, full, prefix.length).length) out.push({ f, l: full, pre: prefix.length }); }
+      for (const l of drillLines(f.tree, sid)) { const full = [...prefix, ...l]; if (userNodesOfLine(f, full, prefix.length).length && !seenIt.has(lineKey(f, full))) { seenIt.add(lineKey(f, full)); out.push({ f, l: full, pre: prefix.length }); } }
     }
     return out;
   },
@@ -5001,15 +5077,15 @@ const Drill = {
     const score = x => srsOf(x).reduce((a, s) => a + (!s ? 3 : s.due <= now ? 2 + (s.box === 0 ? 2 : 0) : 0), 0);
     const w = x => (PRIO_W[effPrio(x.f.tree, x.l[x.l.length - 1])] || 1) * (x.gw ? 1 + x.gw : 1);
     if (this.sel === 'games' && !lines.length) return 'games-none';
-    if (this.sel === 'daily') { lines = lines.filter(x => srsOf(x).some(s => s && s.due <= now)); if (!lines.length) return 'daily-done'; }
+    if (this.sel === 'daily') { lines = lines.filter(x => srsOf(x).some(s => s && s.due <= now)); if (!lines.length) return 'daily-done'; lines = lines.sort((a, b) => score(b) - score(a)).slice(0, this.dailyCap); } // a few dozen a day, most urgent first — the rest rolls to tomorrow
     if (this.mode === 'weak') { const wk = lines.filter(x => userNodesOfLine(x.f, x.l, x.pre).some(id => { const nd = x.f.tree.nodes[id]; const st = moveStatus(nd); return st === 'red' || (st === 'yellow' && nd.srs?.lapses); })); if (!wk.length) return 'none'; lines = wk; }
-    const same = (a, b) => a && b && a.f === b.f && a.l.length === b.l.length && a.l.every((v, i) => v === b.l[i]);
+    const same = (a, b) => a && b && a.f === b.f && lineKey(a.f, a.l) === lineKey(b.f, b.l);
     const cur = this.line ? { f: this.f, l: this.line } : null;
     const scored = lines.map(x => ({ ...x, s: (score(x) + Math.random() * 1.5) * w(x) }));
     // every line once per round: lines already done this session wait until the round is over —
     // except lines with a move you just missed, which come back (once) until you get it right
     this.done ||= new Set();
-    const key = x => x.f.id + ':' + x.l[x.l.length - 1];
+    const key = x => x.f.id + ':' + fenKey(x.f.tree.nodes[x.l[x.l.length - 1]].fen);
     const missDue = x => srsOf(x).some(s => s && s.box === 0 && s.lapses > 0 && s.due <= now);
     const fresh = arr => arr.filter(x => !this.done.has(key(x)) || missDue(x));
     const notCur = arr => arr.filter(x => !same(x, cur) && !same(x, prev));
@@ -5030,7 +5106,7 @@ const Drill = {
     const due = fresh(notCur(scored.filter(x => x.s >= 2)));
     const use = due.length ? due : roundPool(scored);
     if (prev) {
-      const lcp = x => { if (x.f !== prev.f) return 0; let i = 0; while (i < x.l.length && i < prev.l.length && x.l[i] === prev.l[i]) i++; return i; };
+      const lcp = x => { if (x.f !== prev.f) return 0; let i = 0; while (i < x.l.length && i < prev.l.length && fenKey(x.f.tree.nodes[x.l[i]].fen) === fenKey(prev.f.tree.nodes[prev.l[i]].fen)) i++; return i; };
       const best = Math.max(...use.map(lcp));
       if (best > 0) { const near = use.filter(x => lcp(x) === best); near.sort((a, b) => b.s - a.s); return near[0].s > near[near.length - 1].s ? near.filter(x => x.s === near[0].s)[Math.floor(Math.random() * near.filter(x => x.s === near[0].s).length)] : near[Math.floor(Math.random() * near.length)]; }
     }
@@ -5060,7 +5136,7 @@ const Drill = {
     let pos = l.indexOf(fileStart(f)); if (pos < 0) pos = 0;
     let resumed = false;
     if (prev && prev.f === f) {
-      let L = 0; while (L < l.length && L < prev.l.length && l[L] === prev.l[L]) L++;
+      let L = 0; while (L < l.length && L < prev.l.length && fenKey(f.tree.nodes[l[L]].fen) === fenKey(prev.f.tree.nodes[prev.l[L]].fen)) L++;
       const branch = L - 1;
       const now = Date.now();
       const pendingMiss = l.slice(pos + 1, branch + 1).some(id => { const nd = f.tree.nodes[id]; return moverColor(f.tree, nd) === f.color && nd.srs && nd.srs.box === 0 && nd.srs.lapses > 0 && nd.srs.due <= now; });
@@ -5105,7 +5181,7 @@ const Drill = {
     if (moverColor(f.tree, exp) !== f.color) return;
     if (this.mode !== 'learn' && this.hl < 2) { this.showHintLevel(); return; }
     if (this.mode === 'learn' || this.failed) {
-      const kids = n.children.map(c => f.tree.nodes[c]).filter(k => moverColor(f.tree, k) === f.color);
+      const kids = effNode(f.tree, n).children.map(c => f.tree.nodes[c]).filter(k => moverColor(f.tree, k) === f.color);
       this.board.setArrows((this.mode === 'learn' ? kids : [exp]).map(k => ({ from: k.uci.slice(0, 2), to: k.uci.slice(2, 4), color: k === exp ? 'b' : 'y', op: .7 })));
     }
   },
@@ -5133,7 +5209,7 @@ const Drill = {
         this.clearTimer();
         if (!this.active || this.pos !== pos || this.line !== line || this.waiting) return;
         const exp = this.f.tree.nodes[this.line[this.pos + 1]];
-        if (!this.failed) { this._grade(exp, false); this.stats.bad++; const n0 = this.cur(); const kids = n0.children.map(c => this.f.tree.nodes[c]).filter(k => moverColor(this.f.tree, k) === this.f.color); Notebook.add({ fen: n0.fen, color: this.f.color, answers: kids.map(k => k.uci), answerSans: kids.map(k => k.san), src: 'drill', from: this.f.name, played: '(ran out of time)' }); }
+        if (!this.failed) { this._grade(exp, false); this.stats.bad++; const n0 = this.cur(); const kids = effNode(this.f.tree, n0).children.map(c => this.f.tree.nodes[c]).filter(k => moverColor(this.f.tree, k) === this.f.color); const ans0 = kids.length ? kids : [exp]; Notebook.add({ fen: n0.fen, color: this.f.color, answers: ans0.map(k => k.uci), answerSans: ans0.map(k => k.san), src: 'drill', from: this.f.name, played: '(ran out of time)' }); }
         this.fails.add(this.pos); this.failed = true; this.hl = 2; this.board.setMarks([]); Sound.play('bad');
         $('#dr-status').innerHTML = `<span class="big-bad">⏱ Time's up</span>`;
         $('#dr-msg').innerHTML = `Your file plays <b>${esc(exp.san)}</b> here — play it to continue.`;
@@ -5144,7 +5220,7 @@ const Drill = {
   async step() {
     const f = this.f; const t = f.tree;
     if (this.pos >= this.line.length - 1) {
-      this.stats.lines++; this.completed = true; (this.done ||= new Set()).add(this.f.id + ':' + this.line[this.line.length - 1]); (this.recent ||= []).push(this.f.id + ':' + this.line[this.line.length - 1]); if (this.recent.length > 10) this.recent.shift(); markPracticed(); this.renderProg();
+      this.stats.lines++; this.completed = true; (this.done ||= new Set()).add(this.f.id + ':' + fenKey(this.f.tree.nodes[this.line[this.line.length - 1]].fen)); (this.recent ||= []).push(this.f.id + ':' + fenKey(this.f.tree.nodes[this.line[this.line.length - 1]].fen)); if (this.recent.length > 10) this.recent.shift(); markPracticed(); this.renderProg();
       $('#dr-status').innerHTML = '<span class="big-ok">✓ Line complete</span>';
       $('#dr-msg').textContent = 'Next line in a moment…'; this.waiting = true;
       const myLine = this.line;
@@ -5174,7 +5250,7 @@ const Drill = {
     if (!this.active) return;
     const f = this.f; const n = this.cur();
     if (!show) { this.board.setArrows([]); return; }
-    const kids = n.children.map(c => f.tree.nodes[c]).filter(k => moverColor(f.tree, k) === f.color);
+    const kids = effNode(f.tree, n).children.map(c => f.tree.nodes[c]).filter(k => moverColor(f.tree, k) === f.color);
     const exp = f.tree.nodes[this.line[this.pos + 1]];
     this.board.setArrows(kids.map(k => ({ from: k.uci.slice(0, 2), to: k.uci.slice(2, 4), color: k === exp ? 'b' : 'y', op: .7 })));
     if (this.mode !== 'learn') { this.failed = true; (this.fails ||= new Set()).add(this.pos); }
@@ -5184,7 +5260,9 @@ const Drill = {
     if (!this.active || this.waiting) return;
     const f = this.f; const t = f.tree; const n = this.cur();
     const m = tryMove(n.fen, uci); if (!m) return;
-    const kid = n.children.map(c => t.nodes[c]).find(k => k.uci === m.uci);
+    // a transposed leaf has no children of its own: the correct move lives on its twin
+    const eff = effNode(t, n);
+    const kid = eff.children.map(c => t.nodes[c]).find(k => k.uci === m.uci);
     this.clearTimer();
     if (kid) {
       this._grade(kid, !this.failed);
@@ -5198,8 +5276,9 @@ const Drill = {
       const exp = t.nodes[this.line[this.pos + 1]];
       if (!this.failed) {
         this._grade(exp, false); this.stats.bad++;
-        const kids = n.children.map(c => t.nodes[c]).filter(k => moverColor(t, k) === f.color);
-        Notebook.add({ fen: n.fen, color: f.color, answers: kids.map(k => k.uci), answerSans: kids.map(k => k.san), src: 'drill', from: f.name, played: m.san });
+        const kids = eff.children.map(c => t.nodes[c]).filter(k => moverColor(t, k) === f.color);
+        const ans = kids.length ? kids : [exp]; // never create a notebook entry with no answers
+        Notebook.add({ fen: n.fen, color: f.color, answers: ans.map(k => k.uci), answerSans: ans.map(k => k.san), src: 'drill', from: f.name, played: m.san });
       }
       (this.fails ||= new Set()).add(this.pos);
       this.failed = true; Sound.play('bad');
@@ -5825,8 +5904,17 @@ const Ana = {
     else if (P.status === 'opp') h = `<div class="fb inaccuracy"><div class="t">📖 Your opponent left your prep at ${num} ${esc(P.played)}</div><div class="small">You followed your file for ${cnt}. You had prepared <b>${P.expected.map(esc).join(' / ')}</b>. <button class="small" data-pj="dev">Show me</button></div></div>`;
     else if (P.status === 'end') h = `<div class="fb good"><div class="t">📖 You followed your prep to the end of the line (${cnt})</div><div class="small">${P.body}</div></div>`;
     else if (P.status === 'full') h = `<div class="fb best"><div class="t">📖 The whole game stayed inside your prep</div></div>`;
+    if (P.status === 'dev') {
+      const key = fenKey(P.fen) + '|' + P.color;
+      const inNb = (Store.data.notebook || []).some(x => fenKey(x.fen) === fenKey(P.fen) && x.color === P.color);
+      if ((Store.data.dismissedPrep || []).includes(key)) { /* dismissed — don't suggest again */ }
+      else if (inNb) h += `<div class="small muted" style="margin-top:6px">📓 Already in your Notebook.</div>`;
+      else h += `<div class="fb info" style="margin-top:8px"><div class="t">📓 Add this missed prep to your Notebook?</div><div class="small">After ${esc(P.played)}, your file plays <b>${P.expected.map(esc).join(' / ')}</b> — preview it on the board with “Show me” first. Only added if you tap Add.</div><div class="row" style="margin-top:6px"><button class="small primary" data-nb-add="1">Add to Notebook</button><button class="small" data-nb-dismiss="1">Dismiss</button></div></div>`;
+    }
     el.innerHTML = h;
     $$('[data-pj]', el).forEach(b => b.onclick = () => { if (P.devId) { this.nodeId = P.devId; this.refresh(); } });
+    const nbAdd = $('[data-nb-add]', el); if (nbAdd) nbAdd.onclick = () => { Notebook.add({ fen: P.fen, color: P.color, answers: P.expectedUci, answerSans: P.expected, src: 'prep', from: P.file, played: P.played }); toast('Added to Notebook 📓'); this.prepBanner(); };
+    const nbDis = $('[data-nb-dismiss]', el); if (nbDis) nbDis.onclick = () => { (Store.data.dismissedPrep ||= []).push(fenKey(P.fen) + '|' + P.color); Store.save(); this.prepBanner(); };
   },
   // blue arrow for the move your repertoire prefers here (main move of each matching file)
   repArrow(n) {
@@ -5906,13 +5994,15 @@ const Games = {
       </div>
       <div class="card" id="gm-weak"><h3>📉 Weak spots — lines that cost you the most points <span class="sp"></span><button class="small primary" id="gm-gdrill">🎯 Drill where I left my prep</button></h3><div id="gm-weakt" class="small muted">No games loaded.</div></div>
       <div class="card"><h3>Your openings <span class="sp"></span><span class="small muted">click a row to filter</span></h3><div id="gm-stats" class="small muted">No games loaded.</div></div>
-      <div class="card"><h3>Games <span class="sp"></span><select id="gm-tc" class="small"><option value="">All time controls</option><option>bullet</option><option>blitz</option><option>rapid</option><option>daily</option></select><button class="small" id="gm-clr" style="display:none">Clear filter</button></h3><div id="gm-list"></div></div>
+      <div class="card"><h3>⭐ Saved games <span class="sp"></span><span class="small muted">tap ★ on any game below to save it here</span></h3><div id="gm-saved" class="small muted">No saved games yet.</div></div>
+      <div class="card"><h3>Games <span class="sp"></span><input type="text" id="gm-q" placeholder="Search opponent…" style="width:170px"><select id="gm-tc" class="small"><option value="">All time controls</option><option>bullet</option><option>blitz</option><option>rapid</option><option>daily</option></select><button class="small" id="gm-clr" style="display:none">Clear filter</button></h3><div id="gm-qres" class="small muted" style="margin-bottom:4px"></div><div id="gm-list"></div></div>
     </div>`;
     $('#gm-user').value = Store.S.chesscomUser; $('#gm-months').value = Store.S.months;
     $('#gm-fetch').onclick = () => this.fetch();
     $('#gm-gdrill').onclick = () => Drill.startGames();
     $('#gm-paste').onclick = () => this.paste();
     $('#gm-tc').onchange = () => this.render();
+    $('#gm-q').oninput = () => this.render();
     $('#gm-clr').onclick = () => { this.filter = null; this.render(); };
     this.render();
   },
@@ -5983,9 +6073,25 @@ const Games = {
     Object.defineProperty(g, '_prepVer', { value: sig, writable: true, enumerable: false, configurable: true });
     return g._prep;
   },
+  oppName(g) { return g.my === 'w' ? g.black : g.white; },
+  toggleSave(id) {
+    const sg = Store.data.savedGames ||= [];
+    const i = sg.findIndex(x => x.id === id);
+    if (i >= 0) { sg.splice(i, 1); toast('Removed from saved games'); }
+    else { const g = Store.data.games.find(x => x.id === id); if (g) { sg.push({ ...g }); toast('Saved ⭐'); } }
+    Store.save(); this.render();
+  },
   render() {
     const tc = $('#gm-tc').value;
+    const q = ($('#gm-q')?.value || '').trim().toLowerCase();
     let games = Store.data.games.filter(g => !tc || g.tc === tc);
+    if (q) games = games.filter(g => (this.oppName(g) || '').toLowerCase().includes(q));
+    const qr = $('#gm-qres');
+    if (qr) {
+      if (q && games.length) { const W = games.filter(g => g.res === 'W').length, D = games.filter(g => g.res === 'D').length, L = games.filter(g => g.res === 'L').length; qr.textContent = `vs “${$('#gm-q').value.trim()}”: ${games.length} game${games.length === 1 ? '' : 's'} · ${W}W / ${D}D / ${L}L`; }
+      else if (q) qr.textContent = `No games against “${$('#gm-q').value.trim()}” in your loaded history.`;
+      else qr.textContent = '';
+    }
     // stats
     // one row per opening family (e.g. "Sicilian Defense: Accelerated Dragon"); ▸ opens its variations
     const groups = new Map();
@@ -6013,6 +6119,7 @@ const Games = {
     const wl = games.length ? weakSpots(games, 10) : []; if (games.length) { $('#gm-weakt').innerHTML = weakHtml(wl, false); wireWeak($('#gm-weakt'), wl); }
     if (this.filter) { const [t, my, ...rest] = this.filter.split('|'); const nm = rest.join('|'); games = games.filter(g => g.my === my && (t === 'F' ? openingFamily(g.opening).fam === nm : g.opening === nm)); }
     $('#gm-clr').style.display = this.filter ? '' : 'none';
+    const savedIds = new Set((Store.data.savedGames || []).map(x => x.id));
     const list = $('#gm-list');
     if (!games.length) { list.innerHTML = '<div class="small muted">Nothing here yet.</div>'; return; }
     const shown = games.slice(0, 200);
@@ -6023,7 +6130,7 @@ const Games = {
       h += `<tr><td class="small">${g.end ? new Date(g.end).toLocaleDateString() : ''}</td><td><span class="pill ${g.my}">${g.my === 'w' ? 'W' : 'B'}</span> ${esc(opp)}</td>
         <td style="font-weight:700;color:${g.res === 'W' ? 'var(--good)' : g.res === 'L' ? 'var(--blun)' : 'var(--muted)'}">${g.res}</td><td class="small" title="${esc(g.opening)}">${esc(openingFamily(g.opening).fam)}</td>
         <td class="small" style="color:${pc}">${p.title}</td>
-        <td style="white-space:nowrap"><button class="small" data-open="${esc(g.id)}">Open</button> <button class="small primary" data-rev="${esc(g.id)}">📊 Game Review</button></td></tr>`;
+        <td style="white-space:nowrap"><button class="small" data-save="${esc(g.id)}" title="Save this game">${savedIds.has(g.id) ? '★' : '☆'}</button> <button class="small" data-open="${esc(g.id)}">Open</button> <button class="small primary" data-rev="${esc(g.id)}">📊 Game Review</button></td></tr>`;
     }
     list.innerHTML = h + '</table></div>' + (games.length > shown.length ? `<div class="small muted">Showing ${shown.length} of ${games.length}.</div>` : '');
     const open = (id, rev) => {
@@ -6036,6 +6143,25 @@ const Games = {
     };
     $$('[data-open]', list).forEach(b => b.onclick = () => open(b.dataset.open, false));
     $$('[data-rev]', list).forEach(b => b.onclick = () => open(b.dataset.rev, true));
+    $$('[data-save]', list).forEach(b => b.onclick = () => this.toggleSave(b.dataset.save));
+    // saved games list (own section, opens the same way as the main list)
+    const sv = $('#gm-saved');
+    if (sv) {
+      const sg = Store.data.savedGames || [];
+      if (!sg.length) sv.innerHTML = 'No saved games yet.';
+      else {
+        let sh = `<div style="max-height:300px;overflow:auto"><table><tr><th>Date</th><th>Opponent</th><th>Res</th><th>Opening</th><th></th></tr>`;
+        for (const g of sg) {
+          sh += `<tr><td class="small">${g.end ? new Date(g.end).toLocaleDateString() : ''}</td><td><span class="pill ${g.my}">${g.my === 'w' ? 'W' : 'B'}</span> ${esc(this.oppName(g))}</td>
+          <td style="font-weight:700">${g.res}</td><td class="small">${esc(openingFamily(g.opening).fam)}</td>
+          <td style="white-space:nowrap"><button class="small" data-sopen="${esc(g.id)}">Open</button> <button class="small primary" data-srev="${esc(g.id)}">📊 Game Review</button> <button class="small" data-unsave="${esc(g.id)}">Remove</button></td></tr>`;
+        }
+        sv.innerHTML = sh + '</table></div>';
+        $$('[data-sopen]', sv).forEach(b => b.onclick = () => { const g = (Store.data.savedGames || []).find(x => x.id === b.dataset.sopen); if (!g) return; try { Ana.loadPgn(g.pgn, g.my); } catch (e) { toast('Could not read this game'); return; } switchView('ana'); Ana.prep(); });
+        $$('[data-srev]', sv).forEach(b => b.onclick = () => { const g = (Store.data.savedGames || []).find(x => x.id === b.dataset.srev); if (!g) return; try { Ana.loadPgn(g.pgn, g.my); } catch (e) { toast('Could not read this game'); return; } switchView('ana'); Ana.prep(); Ana.review({ auto: true, depth: 18 }); });
+        $$('[data-unsave]', sv).forEach(b => b.onclick = () => this.toggleSave(b.dataset.unsave));
+      }
+    }
   },
   onShow() { this.render(); }, onHide() { },
 };
@@ -6070,8 +6196,8 @@ const Library = {
     const v = $('#v-lib');
     v.innerHTML = `<div class="side" style="max-width:1150px;flex:1 1 100%">
       <div class="card"><h3>🤖 AI repertoire builder</h3><div class="row"><div class="small" style="flex:1">Choose any opening — the app builds a complete, editable file from the Lichess database, Stockfish 18 and your own Chess.com games (the replies you actually face, your usual moves, your weak habits).</div><button class="primary" id="lib-build">Build a repertoire</button></div></div>
-      <div class="card"><h3>⭐ Featured repertoire <span class="sp"></span><button class="small primary" id="lib-addall">+ Add all</button></h3><div class="small muted" style="margin:-4px 0 8px">The site's own opening files — new users get these automatically. Add any you're missing.</div><div class="libgrid" id="lib-feat"></div></div>
-      <div class="card"><h3>Starter repertoires <span class="sp"></span><span class="small muted" style="text-transform:none;letter-spacing:0">checked move-by-move with Stockfish 18 · add one, then edit it freely</span></h3><div class="libgrid" id="lib-grid"></div></div>
+      <div class="card"><h3>⭐ Featured repertoire <span class="sp"></span><button class="small primary" id="lib-addall">+ Add all</button></h3><div class="small muted" style="margin:-4px 0 8px">The site's own opening files — yours are at the top, the rest are below to add.</div><div id="lib-feat"></div></div>
+      <div class="card"><h3>Starter repertoires <span class="sp"></span><span class="small muted" style="text-transform:none;letter-spacing:0">checked move-by-move with Stockfish 18 · add one, then edit it freely</span></h3><div id="lib-grid"></div></div>
       <div class="card"><h3>Community files — Lichess studies</h3>
         <div class="small muted" style="margin-bottom:8px">Lichess studies are the public library: thousands of players share opening repertoires there. Import any study as a file, and publish your own files as studies for others.</div>
         <div class="row"><input type="text" id="lib-url" placeholder="Paste a Lichess study link, e.g. https://lichess.org/study/AbCdEfGh" style="flex:1;min-width:260px"><button class="primary" id="lib-imp">Import study</button></div>
@@ -6089,7 +6215,7 @@ const Library = {
     </div>`;
     $('#lib-imp').onclick = () => this.importStudy($('#lib-url').value);
     $('#lib-build').onclick = () => Builder.open();
-    $('#lib-addall').onclick = () => { let n = 0; FEATURED.forEach((F0, i) => { if (!Store.data.files.some(f => f.featId === i)) { this.addFeatured(i, false); n++; } }); Store.save(); this.onShow(); toast(n ? `Added ${n} file${n > 1 ? 's' : ''}` : 'You already have them all'); };
+    $('#lib-addall').onclick = () => { let n = 0; FEATURED.forEach((F0, i) => { if (!Store.data.files.some(f => f.featId === i) && !Store.data.files.some(f => f.name === F0.name && f.color === F0.color)) { this.addFeatured(i, false); n++; } }); Store.save(); this.onShow(); toast(n ? `Added ${n} file${n > 1 ? 's' : ''}` : 'You already have them all'); };
     $('#lib-q').oninput = e => { $('#lib-search').href = 'https://lichess.org/study/search?q=' + encodeURIComponent(e.target.value.trim()); };
     $('#lib-ustud').onclick = () => this.userStudies($('#lib-user').value.trim());
     $('#lib-pub').onclick = () => this.publish();
@@ -6099,21 +6225,28 @@ const Library = {
   },
   pubFile() { const f = Store.data.files.find(x => x.id === $('#lib-pf').value); if (!f) toast('Create or add a file first'); return f; },
   onShow() {
-    $('#lib-feat').innerHTML = FEATURED.map((F0, i) => {
-      const have = Store.data.files.some(f => f.featId === i);
+    // already-added files first, ones you can still add below — never the same file twice
+    const featCard = (F0, i, have) => {
       const t = featuredTree(F0); const lines = allLines(t.tree, t.startId || 'root').length; const st = t.startId ? sanLine(t.tree, pathTo(t.tree, t.startId).slice(1)) : '';
       return `<div class="libcard"><div class="row"><span class="pill ${F0.color}">${F0.color === 'w' ? 'White' : 'Black'}</span><span class="nm">${esc(F0.name)}</span></div>
         <div class="small muted">${st ? 'Starts after ' + esc(st) + ' · ' : ''}${lines} lines</div>${F0.desc ? `<div class="small" style="flex:1">${esc(F0.desc)}</div>` : '<div style="flex:1"></div>'}
-        <div class="row"><button class="small ${have ? '' : 'primary'}" data-feat="${i}">${have ? '✓ Added — add another copy' : '+ Add to my files'}</button></div></div>`;
-    }).join('');
+        <div class="row">${have ? `<button class="small" data-open-feat="${i}">Open</button>` : `<button class="small primary" data-feat="${i}">+ Add to my files</button>`}<button class="small" data-learn-feat="${i}">🎯 Learn</button></div></div>`;
+    };
+    const feat = FEATURED.map((F0, i) => ({ F0, i, have: Store.data.files.some(f => f.featId === i || (f.name === F0.name && f.color === F0.color)) }));
+    const sec = (items, title) => items.length ? `<div class="dr-gl small muted">${title}</div><div class="libgrid">${items.map(x => featCard(x.F0, x.i, x.have)).join('')}</div>` : '';
+    $('#lib-feat').innerHTML = sec(feat.filter(x => x.have), 'Already added — yours') + sec(feat.filter(x => !x.have), 'Add more');
     $$('[data-feat]', $('#lib-feat')).forEach(b => b.onclick = () => { this.addFeatured(+b.dataset.feat, true); });
-    $('#lib-grid').innerHTML = LIBRARY.map(L => {
-      const have = Store.data.files.some(f => f.libId === L.id);
-      return `<div class="libcard"><div class="row"><span class="pill ${L.color}">${L.color === 'w' ? 'White' : 'Black'}</span><span class="nm">${esc(L.name)}</span></div>
+    $$('[data-open-feat]', $('#lib-feat')).forEach(b => b.onclick = () => { const f = Store.data.files.find(x => x.featId === +b.dataset.openFeat) || Store.data.files.find(x => x.name === FEATURED[+b.dataset.openFeat].name && x.color === FEATURED[+b.dataset.openFeat].color); if (!f) return; Rep.fileId = f.id; Rep.nodeId = fileStart(f); switchView('rep'); Rep.renderAll(); });
+    $$('[data-learn-feat]', $('#lib-feat')).forEach(b => b.onclick = () => this.learnFeatured(+b.dataset.learnFeat));
+    const libCard = (L, have) => `<div class="libcard"><div class="row"><span class="pill ${L.color}">${L.color === 'w' ? 'White' : 'Black'}</span><span class="nm">${esc(L.name)}</span></div>
         <div class="small muted">Starts after ${esc(L.start)}</div><div class="small" style="flex:1">${esc(L.desc)}</div>
-        <div class="row"><button class="small ${have ? '' : 'primary'}" data-add="${L.id}">${have ? '✓ Added — add another copy' : '+ Add to my files'}</button></div></div>`;
-    }).join('');
+        <div class="row">${have ? `<button class="small" data-open-lib="${L.id}">Open</button>` : `<button class="small primary" data-add="${L.id}">+ Add to my files</button>`}<button class="small" data-learn-lib="${L.id}">🎯 Learn</button></div></div>`;
+    const libs = LIBRARY.map(L => ({ L, have: Store.data.files.some(f => f.libId === L.id || (f.name === L.name && f.color === L.color)) }));
+    const secL = (items, title) => items.length ? `<div class="dr-gl small muted">${title}</div><div class="libgrid">${items.map(x => libCard(x.L, x.have)).join('')}</div>` : '';
+    $('#lib-grid').innerHTML = secL(libs.filter(x => x.have), 'Already added — yours') + secL(libs.filter(x => !x.have), 'Add more');
     $$('[data-add]', $('#lib-grid')).forEach(b => b.onclick = () => this.addStarter(b.dataset.add));
+    $$('[data-open-lib]', $('#lib-grid')).forEach(b => b.onclick = () => { const f = Store.data.files.find(x => x.libId === b.dataset.openLib) || Store.data.files.find(x => x.name === (LIBRARY.find(y => y.id === b.dataset.openLib) || {}).name && x.color === (LIBRARY.find(y => y.id === b.dataset.openLib) || {}).color); if (!f) return; Rep.fileId = f.id; Rep.nodeId = fileStart(f); switchView('rep'); Rep.renderAll(); });
+    $$('[data-learn-lib]', $('#lib-grid')).forEach(b => b.onclick = () => this.learnStarter(b.dataset.learnLib));
     $('#lib-pf').innerHTML = Store.data.files.map(f => `<option value="${f.id}">${esc(f.name)} (${f.color === 'w' ? 'White' : 'Black'})</option>`).join('') || '<option value="">— no files yet —</option>';
   },
   onHide() { },
@@ -6126,12 +6259,19 @@ const Library = {
     if (open) { Store.save(); Rep.fileId = f.id; Rep.nodeId = fileStart(f); switchView('rep'); Rep.renderAll(); toast(`Added "${F0.name}"`); }
     return f;
   },
-  addStarter(id) {
+  learnFeatured(i) { let f = Store.data.files.find(x => x.featId === i) || Store.data.files.find(x => x.name === FEATURED[i].name && x.color === FEATURED[i].color); if (!f) { f = this.addFeatured(i, false); Store.save(); } this.startLearn(f); },
+  learnStarter(id) { const L = LIBRARY.find(x => x.id === id); let f = Store.data.files.find(x => x.libId === id) || (L && Store.data.files.find(x => x.name === L.name && x.color === L.color)); if (!f) f = this.addStarter(id, true); this.startLearn(f); },
+  startLearn(f) {
+    Drill.mode = 'learn'; const r = document.querySelector('input[name=drm][value=learn]'); if (r) r.checked = true;
+    Drill.selectFile(f.id); switchView('drill'); Drill.start(); toast(`Learning ${f.name} — the move is shown first, in small chunks`);
+  },
+  addStarter(id, quiet) {
     const L = LIBRARY.find(x => x.id === id);
     const f = { id: uid(), name: L.name, color: L.color, desc: L.desc, created: Date.now(), tree: newTree(), libId: id };
     importPgnIntoTree(f.tree, L.pgn, 'root', true);
     f.startId = followMoves(f.tree, L.start);
     Store.data.files.push(f); Store.save();
+    if (quiet) return f;
     Rep.fileId = f.id; Rep.nodeId = fileStart(f); switchView('rep'); Rep.renderAll();
     toast(`Added "${L.name}" — ${drillStats(f).lines} lines`);
   },
@@ -6226,7 +6366,7 @@ function fileSig(f) {
   return h.toString(36) + '.' + s.length.toString(36);
 }
 // fingerprints of earlier published versions of each featured file (so copies people never edited can be updated)
-const FEAT_PREV = {"0":["1w5asvm.uj"],"1":["1vr5h44.xy"],"2":["lois9q.tv"],"3":["latlv6.cc"],"4":["156zxu2.10u","1jtdw75.1q6"],"5":["z763fa.ov"],"6":["17cjins.px"],"7":["iihacx.bv"],"8":["gy15b7.fb"],"9":["zl2dov.9y"],"10":["1vznx87.et","1jlnlj6.f1"],"11":["hcik9c.fr"],"12":["om4wgx.d1"]};
+const FEAT_PREV = {"0":["1w5asvm.uj"],"1":["1vr5h44.xy"],"2":["lois9q.tv"],"3":["latlv6.cc","16surfb.cc"],"4":["156zxu2.10u","1jtdw75.1q6"],"5":["z763fa.ov"],"6":["17cjins.px"],"7":["iihacx.bv"],"8":["gy15b7.fb"],"9":["zl2dov.9y"],"10":["1vznx87.et","1jlnlj6.f1","1by9ht0.il"],"11":["hcik9c.fr"],"12":["om4wgx.d1"],"13":["wvsv3j.u9"],"14":["1o5ducc.1ml"]};
 // keep featured files up to date for people who already have them: replace unedited copies (drill progress kept), add newly published files
 function syncFeatured() {
   const D = Store.data; let upd = 0, add = 0;
@@ -6244,7 +6384,7 @@ function syncFeatured() {
     for (const n of Object.values(t.tree.nodes)) { const sv = prog.get(pk(t.tree, n.id)); if (sv) n.srs = sv; }
     f.tree = t.tree; f.name = F0.name; f.desc = F0.desc; if (t.startId) f.startId = t.startId; else delete f.startId; f.featSig = want; upd++;
   }
-  for (let i = D.featSeen; i < FEATURED.length; i++) if (!D.files.some(f => f.featId === i)) { Library.addFeatured(i, false); add++; }
+  for (let i = D.featSeen; i < FEATURED.length; i++) if (!D.files.some(f => f.featId === i) && !D.files.some(f => f.name === FEATURED[i].name && f.color === FEATURED[i].color)) { Library.addFeatured(i, false); add++; }
   D.featSeen = FEATURED.length;
   if (upd || add) { Store.save(); setTimeout(() => toast(`📚 Featured repertoire updated${upd ? ` — ${upd} file${upd > 1 ? 's' : ''} refreshed` : ''}${add ? `${upd ? ',' : ' —'} ${add} new file${add > 1 ? 's' : ''} added` : ''}. Files you edited were left alone.`, 6000), 800); }
   else Store.save();
@@ -6768,7 +6908,7 @@ const HOWTO = [
   ['♟ My Games (Chess.com)', `Enter your username and fetch games (up to all time). You'll see your score per opening, a <b>Weak spots</b> report (lines you score 45% or less in, with 🤖 Build file buttons), and for every game where it left your prep. New games sync automatically when the app opens. In the explorer, choose <b>My Chess.com games</b> to see what you and your opponents play, filtered by time control and period.`],
   ['📚 Library &amp; sharing', `Featured files come with the site; starter files cover popular openings. Import any public <b>Lichess study</b> by link, browse a Lichess user's studies, or <b>publish</b> your file to a study you created (token with Study permission needed). Copy/Download PGN to share a file directly.`],
   ['💾 Backups &amp; other devices', `Everything is stored in this browser only. <b>⚙ Settings → Download backup</b> saves your files, progress, notebook and streak. To use another device or browser, open the site there and <b>Restore</b> the backup (or drag the file onto the page). Back up regularly — clearing browser data deletes your progress.`],
-  ['⚙ Settings &amp; shortcuts', `Lichess token, explorer ratings/speeds, Chess.com username, board theme, piece style, sounds (🔊 in the top bar), engine depths, notes box. Keys: ← → step through moves, ↑/↓ start/end, <b>f</b> flips the board. Type moves in the box under any board.`],
+  ['⚙ Settings &amp; shortcuts', `Lichess token, explorer ratings/speeds, Chess.com username, board theme, piece style, sounds (🔊 in the top bar), engine depths, notes box. Keys: ← → step through moves, ↑/↓ start/end, <b>f</b> flips the board. Type moves in the box under any board. <b>Arrows:</b> right-click and drag on any board to draw an arrow (Shift = red, Alt/Option = blue); right-click a square to highlight it; draw the same arrow again to remove it. Arrows clear when you move.`],
 ];
 
 // ===================================================================
@@ -6843,6 +6983,7 @@ function openSettings() {
       <li>Copy the token (starts with <code>lip_</code>) and paste it here.</li></ol>
       <span class="muted">It's stored only in this browser.</span></div>
     <label>Lichess token</label><input type="password" id="st-tok" value="${esc(S.lichessToken)}" placeholder="lip_…">
+    <div class="row" style="margin-top:6px"><button class="small primary" id="st-li">🔗 Connect Lichess</button><span class="small muted" id="st-li-st">${S.lichessToken ? 'Connected — token saved' : 'Or connect with one click instead of pasting a token'}</span></div>
     <label>Explorer: player ratings (Lichess database)</label>
     <div class="row">${[400, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500].map(r => `<label class="small"><input type="checkbox" class="st-r" value="${r}" ${S.ratings.includes(r) ? 'checked' : ''}> ${r}+</label>`).join('')}</div>
     <label>Explorer: speeds</label>
@@ -6860,7 +7001,7 @@ function openSettings() {
     <select id="st-dep"><option value="fast" ${S.depth === 'fast' ? 'selected' : ''}>Fast — depth 16 (~0.2 s/move)</option><option value="normal" ${S.depth === 'normal' ? 'selected' : ''}>Accurate — depth 20 (~0.5–1.5 s/move)</option><option value="deep" ${S.depth === 'deep' ? 'selected' : ''}>Deep — depth 24 (~2–5 s/move)</option><option value="max" ${S.depth === 'max' ? 'selected' : ''}>Maximum — depth 28 (~10 s+/move)</option></select>
     <label>Chess.com username</label><input type="text" id="st-cc" value="${esc(S.chesscomUser)}">
     <h3 style="margin:16px 0 4px;font-size:13px;color:var(--muted)">BACKUP</h3>
-    <div class="small muted">Everything lives in this browser. To use it on another device (iPad, phone, another computer): <b>Download backup</b> → save it to iCloud Drive or Google Drive → on the other device open the app and <b>Restore</b> it (or just drag the file onto the page). Backups include files, drill progress, notebook and streak.</div>
+    <div class="small muted">Everything lives in this browser. To use it on another device (iPad, phone, another computer): <b>Download backup</b> → save it to iCloud Drive or Google Drive → on the other device open the app and <b>Restore</b> it (or just drag the file onto the page). Backups include files, drill progress, notebook, saved games and streak.</div>
     <div class="row" style="margin-top:6px"><button class="small" id="st-bk">⬇ Download backup</button><button class="small" id="st-cp">Copy backup</button><label class="small">Restore: <input type="file" id="st-rs" accept=".json"></label></div>`,
     [{ label: 'Cancel' }, {
       label: 'Save', cls: 'primary', onClick: box => {
@@ -6870,6 +7011,7 @@ function openSettings() {
         exCache.clear(); Store.save(); toast('Settings saved'); Views[Cur].onShow?.();
       }
     }]);
+  $('#st-li').onclick = () => lichessConnect();
   $('#st-bk').onclick = () => saveBackup();
   $('#st-cp').onclick = () => copyText(backupJson());
   $('#st-rs').onchange = async e => { const f = e.target.files[0]; if (!f) return; if (await restoreBackup(await f.text())) $('#modal').classList.remove('on'); };
@@ -6877,7 +7019,7 @@ function openSettings() {
 // ---- backups: the way to move everything (files, drill progress, notebook, streak) between devices ----
 function backupJson() {
   const D = Store.data;
-  return JSON.stringify({ app: 'OpeningLab', v: 2, saved: new Date().toISOString(), files: D.files, notebook: D.notebook || [], progress: D.progress || {}, streak: D.streak || null, settings: { ...Store.S, lichessToken: '' } });
+  return JSON.stringify({ app: 'OpeningLab', v: 2, saved: new Date().toISOString(), files: D.files, notebook: D.notebook || [], savedGames: D.savedGames || [], dismissedPrep: D.dismissedPrep || [], progress: D.progress || {}, streak: D.streak || null, settings: { ...Store.S, lichessToken: '' } });
 }
 function saveBackup() {
   download(`opening-lab-backup-${todayStr()}.json`, backupJson(), 'application/json');
@@ -6886,7 +7028,7 @@ function saveBackup() {
 }
 async function restoreBackup(text) {
   let j; try { j = JSON.parse(text); if (j.app !== 'OpeningLab' || !Array.isArray(j.files)) throw 0; } catch (e) { toast('That is not an Opening Lab backup file'); return false; }
-  const ok = await modal('Restore backup', `<p>Backup from <b>${esc(new Date(j.saved).toLocaleString())}</b>: ${j.files.length} files${j.notebook?.length ? `, ${j.notebook.length} notebook positions` : ''}.</p>
+  const ok = await modal('Restore backup', `<p>Backup from <b>${esc(new Date(j.saved).toLocaleString())}</b>: ${j.files.length} files${j.notebook?.length ? `, ${j.notebook.length} notebook positions` : ''}${j.savedGames?.length ? `, ${j.savedGames.length} saved games` : ''}.</p>
     <p class="small muted">Files that exist in both places are replaced by the backup's version (including drill progress). Files only on this device are kept. Notebook, progress history and streak are merged.</p>`,
     [{ label: 'Cancel', value: 0 }, { label: 'Restore', cls: 'primary', value: 1 }]);
   if (!ok) return false;
@@ -6896,6 +7038,8 @@ async function restoreBackup(text) {
   const untouched = f => f.featId != null && !Object.values(f.tree.nodes).some(nd => nd.srs);
   D.files = D.files.filter(f => !(untouched(f) && !j.files.some(x => x.id === f.id) && j.files.some(x => x.name === f.name && x.color === f.color)));
   const nb = D.notebook ||= []; for (const e of j.notebook || []) { const i = nb.findIndex(y => y.id === e.id); if (i >= 0) { if ((e.due || 0) > (nb[i].due || 0)) nb[i] = e; } else nb.push(e); }
+  const sg = D.savedGames ||= []; for (const e of j.savedGames || []) { if (!sg.some(y => y.id === e.id)) sg.push(e); }
+  const dp = D.dismissedPrep ||= []; for (const k of j.dismissedPrep || []) { if (!dp.includes(k)) dp.push(k); }
   const P = D.progress ||= {}; for (const [d, e] of Object.entries(j.progress || {})) { const c = P[d]; if (!c) P[d] = e; else { c.ok = Math.max(c.ok, e.ok); c.bad = Math.max(c.bad, e.bad); c.files = { ...e.files, ...c.files }; } }
   if (j.streak && (!D.streak || (j.streak.last || '') > (D.streak.last || ''))) D.streak = j.streak;
   D.seeded = true; Store.save(); toast(`Restored ${n} files`); Rep.fileId = D.files[0]?.id; Views[Cur].onShow?.();
@@ -7083,6 +7227,7 @@ $('#btn-sound').onclick = () => { Store.S.sound = Store.S.sound === false; Store
 $('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') $('#modal').classList.remove('on'); });
 
 Store.load();
+lichessCallback();
 if (!Store.data.seeded) {
   if (!Store.data.files.length) FEATURED.forEach((F0, i) => Library.addFeatured(i, false));
   Store.data.seeded = true; Store.data.featSeen = FEATURED.length; Store.save();
