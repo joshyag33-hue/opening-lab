@@ -223,11 +223,12 @@ function segBar(st, withText = true) {
   return `<div class="seg" title="${st.green} learned · ${st.yellow} in progress · ${st.red} wrong · ${st.grey} not done"><i class="g" style="width:${pc('green')}%"></i><i class="y" style="width:${pc('yellow')}%"></i><i class="r" style="width:${pc('red')}%"></i><i class="n" style="width:${pc('grey')}%"></i></div>` +
     (withText ? `<div class="small muted segt"><span class="dot g"></span>${st.green} learned <span class="dot y"></span>${st.yellow} in progress <span class="dot r"></span>${st.red} wrong <span class="dot n"></span>${st.grey} not done${st.moves && !st.grey && !st.red ? ' — <b style="color:var(--good)">all done ✓</b>' : ''}</div>` : '');
 }
-function renderTree(tree, curId, el, { onClick, ann = {}, pre = null, mastery = null } = {}) {
+function renderTree(tree, curId, el, { onClick, ann = {}, pre = null, mastery = null, rows = false } = {}) {
   el.innerHTML = '';
-  const mk = (node, force) => {
+  el.classList.toggle('rows', !!rows);
+  const mk = (node, force, noNum = false) => {
     const p = tree.nodes[node.parent]; const s = stm(p.fen), n = fullmove(p.fen);
-    const num = s === 'w' ? n + '. ' : (force ? n + '… ' : '');
+    const num = noNum ? '' : (s === 'w' ? n + '. ' : (force ? n + '… ' : ''));
     const a = ann[node.id];
     const sp = document.createElement('span');
     sp.className = 'mv' + (node.id === curId ? ' cur' : '') + (a ? ' ' + a.cls : '') + (pre && pre.has(node.id) ? ' pre' : '');
@@ -257,7 +258,29 @@ function renderTree(tree, curId, el, { onClick, ann = {}, pre = null, mastery = 
       p = kids[0];
     }
   }
-  emit('root', el, true, 0);
+  // rows of 2 (Chess.com-style): move number + White + Black per row for
+  // the main line; variations as blocks below the row they branch from
+  function emitRows(pid, container) {
+    const chain = []; let p = tree.nodes[pid];
+    while (p.children.length) { const k = p.children[0]; chain.push(tree.nodes[k]); p = tree.nodes[k]; }
+    const varSpan = v => { const vs = document.createElement('span'); vs.className = 'var blk'; vs.append('( '); vs.append(mk(v, true)); vs.append(' '); emit(v.id, vs, false, 1); vs.append(') '); return vs; };
+    let i = 0;
+    while (i < chain.length) {
+      const node = chain[i];
+      const nEl = document.createElement('span'); nEl.className = 'n'; nEl.textContent = fullmove(tree.nodes[node.parent].fen) + '.';
+      container.append(nEl);
+      container.append(mk(node, false, true));
+      i++;
+      let black = null;
+      if (i < chain.length && moverColor(tree, chain[i]) === 'b' && moverColor(tree, node) === 'w') { black = chain[i]; container.append(mk(black, false, true)); i++; }
+      else { const em = document.createElement('span'); em.className = 'mv empty'; container.append(em); }
+      for (const nd of [node, black]) {
+        if (!nd) continue;
+        for (const c of tree.nodes[nd.parent].children.slice(1)) container.append(varSpan(tree.nodes[c]));
+      }
+    }
+  }
+  if (rows) emitRows('root', el); else emit('root', el, true, 0);
   if (!tree.nodes.root.children.length) el.innerHTML = '<span class="muted small">No moves yet — make moves on the board.</span>';
   el.onclick = e => { const m = e.target.closest('.mv'); if (m && onClick) onClick(m.dataset.id); };
   const cur = $('.mv.cur', el); if (cur) { const top = cur.offsetTop - el.offsetTop; if (top < el.scrollTop || top > el.scrollTop + el.clientHeight - 30) el.scrollTop = top - 60; }
@@ -424,6 +447,27 @@ const fmtScore = l => { if (!l) return '…'; if (l.mate != null) return (l.mate
 const winPct = cp => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-2000, Math.min(2000, cp)))) - 1);
 function terminalEval(fen) { const s = gameStatus(fen); if (!s.over) return null; if (s.winner) return { cp: null, mate: 0, pv: [], forced: s.winner === 'w' ? 10000 : -10000 }; return { cp: 0, mate: null, pv: [] }; }
 const evalCp = l => l?.forced ?? scoreCp(l);
+// ---- saved Game Reviews (compact, stored on the saved game) ----
+// A saved review keeps, per ply: classification, accuracy, best move
+// (+SAN), and the before/after eval — NOT the engine lines (no PVs).
+// It also keeps the review date + depth and a hash of the PGN, so a
+// changed game invalidates it.
+function strHash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
+function miniLine(l) {
+  if (!l) return null;
+  if (l.forced != null) return { forced: l.forced };
+  if (l.mate != null) return { mate: l.mate };
+  return { cp: l.cp ?? 0 };
+}
+function packReview(R, pgn) {
+  if (!R || !R.ev || R.ev.length < 2) return null;
+  const moves = [];
+  for (let i = 1; i < R.ev.length; i++) {
+    const x = R.info.get(R.nodes[i].id);
+    moves.push({ c: x?.cls || 'good', a: x ? Math.round(x.acc) : 100, b: R.ev[i - 1].best || null, s: x?.bestSan || null, e: [miniLine(R.ev[i - 1].line), miniLine(R.ev[i].line)] });
+  }
+  return { v: 1, depth: R.depth || 18, date: new Date().toISOString(), h: strHash(pgn || ''), n: R.ev.length - 1, names: R.names, moves };
+}
 // Move classifications — SINGLE source of truth for icon + colour.
 // Chess.com set (unicode glyphs + colours only; no Chess.com image assets).
 // Every surface — board badge, move list, summary table, coach card, key
@@ -1353,6 +1397,7 @@ const Drill = {
   },
   startGames() { this.sel = 'games'; this.stop(); this.f = null; switchView('drill'); this.start(); },
   startNotebook() { this.sel = 'notebook'; this.stop(); this.f = null; switchView('drill'); this.start(); },
+  startNotebookEntry(id) { this.nbFocus = id; this.startNotebook(); },
   startDaily() { this.sel = 'daily'; this.stop(); this.f = null; switchView('drill'); this.start(); },
   stop() { this.active = false; this.clearTimer(); },
   onShow() {
@@ -1491,6 +1536,7 @@ const Drill = {
       if (branch > pos && !pendingMiss && ![...prevFails].some(p => p < branch)) { pos = branch; resumed = true; }
     }
     this.f = f; this.line = l; this.pos = pos; this.fails = new Set(); this.completed = false; this.failed = false; this.active = true; this.waiting = false; this.view = null;
+    Store.S.lastDrill = { fileId: f.id, name: f.name, at: Date.now() }; Store.saveSoon();
     this.showFrom();
     const sn = f.tree.nodes[this.line[this.pos]];
     this.board.setOrientation(f.color); this.show(sn, true);
@@ -1652,7 +1698,8 @@ const Drill = {
   },
   // ---- mistake notebook: one position at a time, find the right move ----
   nextNb() {
-    const due = Notebook.due().sort((a, b) => a.due - b.due);
+    let due = Notebook.due().sort((a, b) => a.due - b.due);
+    if (this.nbFocus) { const f = Notebook.list().find(x => x.id === this.nbFocus && !x.mastered); this.nbFocus = null; if (f) due = [f, ...due.filter(x => x.id !== f.id)]; }
     this.line = null; this.view = null; $('#dr-viewing')?.remove(); $('#dr-note').innerHTML = '';
     if (!due.length) {
       this.active = false; const L = Notebook.list().filter(x => !x.mastered);
@@ -1991,7 +2038,7 @@ function prepChoices(fen, myColor, fileIds) {
 // Analyze (free analysis, game review)
 // ===================================================================
 const Ana = {
-  tree: newTree(), nodeId: 'root', headers: null, myColor: null, ann: {}, report: null, reviewing: false,
+  tree: newTree(), nodeId: 'root', headers: null, myColor: null, ann: {}, report: null, reviewing: false, savedGameId: null,
   init() {
     const v = $('#v-ana');
     v.innerHTML = boardBlock('ana') + `<div class="side">
@@ -2010,7 +2057,7 @@ const Ana = {
     $('#ana-nav').innerHTML = `<button data-a="start">⏮</button><button data-a="back">◀</button><button data-a="fwd">▶</button><button data-a="end">⏭</button><button data-a="flip">⇅</button>`;
     $('#ana-nav').onclick = e => { const a = e.target.closest('button')?.dataset.a; if (a) this.nav(a); };
     $('#an-load').onclick = () => this.loadDialog();
-    $('#an-clear').onclick = () => { this.tree = newTree(); this.nodeId = 'root'; this.headers = null; this.myColor = null; this.openName = null; this.ann = {}; this.rev = null; this.practice = null; this.prepInfo = null; this.prepBanner(); $('#an-report').innerHTML = ''; this.refresh(); };
+    $('#an-clear').onclick = () => { this.tree = newTree(); this.nodeId = 'root'; this.headers = null; this.myColor = null; this.openName = null; this.ann = {}; this.rev = null; this.savedGameId = null; this.practice = null; this.prepInfo = null; this.prepBanner(); $('#an-report').innerHTML = ''; this.refresh(); };
     $('#an-review').onclick = () => this.review();
     $('#an-prep').onclick = () => this.prep();
     $('#an-save').onclick = () => this.saveLine();
@@ -2033,7 +2080,7 @@ const Ana = {
     const t = this.tree; const n = t.nodes[this.nodeId];
     this.board.set(n.fen, n.uci ? { from: n.uci.slice(0, 2), to: n.uci.slice(2, 4) } : null);
     this.repArrow(n);
-    renderTree(t, this.nodeId, $('#an-tree'), { onClick: id => { this.nodeId = id; this.refresh(); }, ann: this.ann });
+    renderTree(t, this.nodeId, $('#an-tree'), { onClick: id => { this.nodeId = id; this.refresh(); }, ann: this.ann, rows: true });
     if (this.headers) { const H = this.headers; $('#an-head').innerHTML = `${esc(H.White || '?')}${H.WhiteElo ? ' (' + esc(H.WhiteElo) + ')' : ''} vs ${esc(H.Black || '?')}${H.BlackElo ? ' (' + esc(H.BlackElo) + ')' : ''}${H.Result && H.Result !== '*' ? ' · ' + esc(H.Result) : ''}${H.Date && !H.Date.includes('?') ? ' · ' + esc(H.Date) : ''}${H.Link ? ` · <a href="${esc(H.Link)}" target="_blank" rel="noopener">open game ↗</a>` : ''}`; }
     else $('#an-head').textContent = '';
     // name the opening automatically: from the game (Chess.com), the weak spot it came from, and your files that reach this position
@@ -2060,7 +2107,7 @@ const Ana = {
   loadMoves(startFen, ucis, headers, myColor) {
     this.tree = newTree(startFen); let id = 'root';
     for (const u of ucis) { const nid = addChild(this.tree, id, u); if (!nid) break; id = nid; }
-    this.headers = headers; this.myColor = myColor; this.openName = null; this.ann = {}; this.rev = null; this.practice = null; this.nodeId = 'root'; $('#an-report') && ($('#an-report').innerHTML = '');
+    this.headers = headers; this.myColor = myColor; this.openName = null; this.ann = {}; this.rev = null; this.savedGameId = null; this.practice = null; this.nodeId = 'root'; $('#an-report') && ($('#an-report').innerHTML = '');
     this.computePrep(); this.prepBanner();
     if (myColor) this.board.setOrientation(myColor);
     if (Cur === 'ana') this.refresh();
@@ -2190,12 +2237,46 @@ const Ana = {
       prevCls = cls;
     }
     const H = this.headers || {};
-    this.rev = { nodes, ev, info, names: { w: H.White || 'White', b: H.Black || 'Black' } };
+    this.rev = { nodes, ev, info, names: { w: H.White || 'White', b: H.Black || 'Black' }, depth };
     if (this.myColor) for (const [id, x] of info) if (x.col === this.myColor && ['mistake', 'blunder', 'miss'].includes(x.cls) && x.best) {
       Notebook.add({ fen: x.fenB, color: x.col, answers: [x.best], answerSans: [x.bestSan], src: 'review', tol: true, from: this.myColor === 'w' ? H.Black : H.White, played: this.tree.nodes[id].san });
     }
+    if (!stopped) this.saveReview();
     this.renderReview(stopped);
     this.refresh();
+  },
+  // store the compact review on the saved game (only when this game is one)
+  saveReview() {
+    const R = this.rev; if (!R || !this.savedGameId) return;
+    const g = (Store.data.savedGames || []).find(x => x.id === this.savedGameId); if (!g) return;
+    const packed = packReview(R, g.pgn); if (!packed) return;
+    g.review = packed; R.saved = { date: packed.date, depth: packed.depth };
+    Store.save();
+  },
+  // restore a saved review instantly (no engine run). Returns false when
+  // there is no saved review, or the game has changed since it was saved.
+  restoreSavedReview(g) {
+    const R = g?.review; if (!R || R.v !== 1 || !Array.isArray(R.moves)) return false;
+    if (R.h !== strHash(g.pgn || '')) return false;
+    const nodes = this.mainline();
+    if (R.n !== nodes.length - 1 || R.moves.length !== nodes.length - 1) return false;
+    const ev = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const line = i === 0 ? R.moves[0]?.e[0] : R.moves[i - 1]?.e[1];
+      if (!line) return false;
+      ev.push({ best: R.moves[i]?.b || null, line, lines: [line] });
+    }
+    const info = new Map(); this.ann = {};
+    for (let i = 1; i < nodes.length; i++) {
+      const m = R.moves[i - 1]; const node = nodes[i];
+      const col = stm(nodes[i - 1].fen);
+      info.set(node.id, { cls: m.c, col, acc: m.a, before: ev[i - 1].line, after: ev[i].line, best: m.b, bestSan: m.s, fenB: nodes[i - 1].fen, ply: i });
+      this.ann[node.id] = { cls: m.c, sym: CLS[m.c]?.sym || '' };
+    }
+    this.rev = { nodes, ev, info, names: R.names || { w: 'White', b: 'Black' }, depth: R.depth, saved: { date: R.date, depth: R.depth } };
+    this.renderReview(false);
+    this.refresh();
+    return true;
   },
   renderReview(stopped) {
     const R = this.rev; if (!R) return; const rep = $('#an-report');
@@ -2217,9 +2298,14 @@ const Ana = {
       const n = this.tree.nodes[id]; const p = this.tree.nodes[n.parent]; const num = fullmove(p.fen) + (stm(p.fen) === 'w' ? '.' : '…');
       h += `<div class="fb ${x.cls}" style="margin-top:6px;cursor:pointer" data-id="${id}"><div class="t"><span class="rv-ic ${x.cls}">${CLS[x.cls].icon}</span> ${num} ${esc(n.san)} — ${CLS[x.cls].label}</div><div class="small">${fmtScore(x.before)} → ${fmtScore(x.after)} · Best: <b>${esc(x.bestSan || '?')}</b></div></div>`;
     }
+    if (R.saved) {
+      const dl = new Date(R.saved.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      h = `<div class="small muted" style="margin-bottom:8px">💾 Saved review — ${dl}, depth ${R.saved.depth} <button class="small" id="rv-rerun">↻ Re-run</button></div>` + h;
+    }
     if (stopped) h = '<div class="small muted">Review stopped early — results so far:</div>' + h;
     rep.innerHTML = h;
     $$('.fb[data-id]', rep).forEach(d => d.onclick = () => { this.nodeId = d.dataset.id; this.refresh(); });
+    if ($('#rv-rerun')) $('#rv-rerun').onclick = () => this.review();
     if ($('#rv-prac')) $('#rv-prac').onclick = () => this.startPractice(key.map(([id]) => id));
     this.drawGraph();
   },
@@ -2538,7 +2624,10 @@ const Games = {
       try { Ana.loadPgn(g.pgn, g.my); } catch (e) { toast('Could not read this game'); return; }
       const p = this.prepOf(g); if (p.ply != null) { let nid = 'root'; for (let i = 0; i < p.ply; i++) nid = Ana.tree.nodes[nid].children[0] || nid; Ana.nodeId = nid; }
       switchView('ana');
-      Ana.prep();
+      const sg = (Store.data.savedGames || []).find(x => x.id === id);
+      let restored = false;
+      if (sg) { Ana.savedGameId = sg.id; if (!rev) restored = Ana.restoreSavedReview(sg); }
+      if (!restored) Ana.prep();
       if (rev) Ana.review({ auto: true, depth: 18 });
     };
     $$('[data-open]', list).forEach(b => b.onclick = () => open(b.dataset.open, false));
@@ -2553,12 +2642,12 @@ const Games = {
         let sh = `<div style="max-height:300px;overflow:auto"><table><tr><th>Date</th><th>Opponent</th><th>Res</th><th>Opening</th><th></th></tr>`;
         for (const g of sg) {
           sh += `<tr><td class="small">${g.end ? new Date(g.end).toLocaleDateString() : ''}</td><td><span class="pill ${g.my}">${g.my === 'w' ? 'W' : 'B'}</span> ${esc(this.oppName(g))}</td>
-          <td style="font-weight:700">${g.res}</td><td class="small">${esc(openingFamily(g.opening).fam)}</td>
+          <td style="font-weight:700">${g.res}</td><td class="small">${esc(openingFamily(g.opening).fam)}${g.review ? `<br><span class="small muted">📊 Reviewed ${new Date(g.review.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>` : ''}</td>
           <td style="white-space:nowrap"><button class="small" data-sopen="${esc(g.id)}">Open</button> <button class="small primary" data-srev="${esc(g.id)}">📊 Game Review</button> <button class="small" data-unsave="${esc(g.id)}">Remove</button></td></tr>`;
         }
         sv.innerHTML = sh + '</table></div>';
-        $$('[data-sopen]', sv).forEach(b => b.onclick = () => { const g = (Store.data.savedGames || []).find(x => x.id === b.dataset.sopen); if (!g) return; try { Ana.loadPgn(g.pgn, g.my); } catch (e) { toast('Could not read this game'); return; } switchView('ana'); Ana.prep(); });
-        $$('[data-srev]', sv).forEach(b => b.onclick = () => { const g = (Store.data.savedGames || []).find(x => x.id === b.dataset.srev); if (!g) return; try { Ana.loadPgn(g.pgn, g.my); } catch (e) { toast('Could not read this game'); return; } switchView('ana'); Ana.prep(); Ana.review({ auto: true, depth: 18 }); });
+        $$('[data-sopen]', sv).forEach(b => b.onclick = () => { const g = (Store.data.savedGames || []).find(x => x.id === b.dataset.sopen); if (!g) return; try { Ana.loadPgn(g.pgn, g.my); } catch (e) { toast('Could not read this game'); return; } switchView('ana'); Ana.savedGameId = g.id; if (!Ana.restoreSavedReview(g)) Ana.prep(); });
+        $$('[data-srev]', sv).forEach(b => b.onclick = () => { const g = (Store.data.savedGames || []).find(x => x.id === b.dataset.srev); if (!g) return; try { Ana.loadPgn(g.pgn, g.my); } catch (e) { toast('Could not read this game'); return; } Ana.savedGameId = g.id; switchView('ana'); Ana.prep(); Ana.review({ auto: true, depth: 18 }); });
         $$('[data-unsave]', sv).forEach(b => b.onclick = () => this.toggleSave(b.dataset.unsave));
       }
     }
@@ -2628,8 +2717,11 @@ const Library = {
     // already-added files first, ones you can still add below — never the same file twice
     const featCard = (F0, i, have) => {
       const t = featuredTree(F0); const lines = allLines(t.tree, t.startId || 'root').length; const st = t.startId ? sanLine(t.tree, pathTo(t.tree, t.startId).slice(1)) : '';
+      const f = have ? Store.data.files.find(x => x.featId === i || (x.name === F0.name && x.color === F0.color)) : null;
+      const ds = f ? drillStats(f) : null;
       return `<div class="libcard"><div class="row"><span class="pill ${F0.color}">${F0.color === 'w' ? 'White' : 'Black'}</span><span class="nm">${esc(F0.name)}</span></div>
         <div class="small muted">${st ? 'Starts after ' + esc(st) + ' · ' : ''}${lines} lines</div>${F0.desc ? `<div class="small" style="flex:1">${esc(F0.desc)}</div>` : '<div style="flex:1"></div>'}
+        ${ds ? `<div>${segBar(ds, false)}<div class="small muted segt">${ds.green}/${ds.moves} learned${ds.reviewDue ? ` · ${ds.reviewDue} due` : ''}${!ds.grey && !ds.red && ds.moves ? ' · all done ✓' : ''}</div></div>` : ''}
         <div class="row">${have ? `<button class="small" data-open-feat="${i}">Open</button>` : `<button class="small primary" data-feat="${i}">+ Add to my files</button>`}<button class="small" data-learn-feat="${i}">🎯 Learn</button></div></div>`;
     };
     const feat = FEATURED.map((F0, i) => ({ F0, i, have: Store.data.files.some(f => f.featId === i || (f.name === F0.name && f.color === F0.color)) }));
@@ -2638,9 +2730,12 @@ const Library = {
     $$('[data-feat]', $('#lib-feat')).forEach(b => b.onclick = () => { this.addFeatured(+b.dataset.feat, true); });
     $$('[data-open-feat]', $('#lib-feat')).forEach(b => b.onclick = () => { const f = Store.data.files.find(x => x.featId === +b.dataset.openFeat) || Store.data.files.find(x => x.name === FEATURED[+b.dataset.openFeat].name && x.color === FEATURED[+b.dataset.openFeat].color); if (!f) return; Rep.fileId = f.id; Rep.nodeId = fileStart(f); switchView('rep'); Rep.renderAll(); });
     $$('[data-learn-feat]', $('#lib-feat')).forEach(b => b.onclick = () => this.learnFeatured(+b.dataset.learnFeat));
-    const libCard = (L, have) => `<div class="libcard"><div class="row"><span class="pill ${L.color}">${L.color === 'w' ? 'White' : 'Black'}</span><span class="nm">${esc(L.name)}</span></div>
+    const libCard = (L, have) => { const f = have ? Store.data.files.find(x => x.libId === L.id || (x.name === L.name && x.color === L.color)) : null;
+      const ds = f ? drillStats(f) : null;
+      return `<div class="libcard"><div class="row"><span class="pill ${L.color}">${L.color === 'w' ? 'White' : 'Black'}</span><span class="nm">${esc(L.name)}</span></div>
         <div class="small muted">Starts after ${esc(L.start)}</div><div class="small" style="flex:1">${esc(L.desc)}</div>
-        <div class="row">${have ? `<button class="small" data-open-lib="${L.id}">Open</button>` : `<button class="small primary" data-add="${L.id}">+ Add to my files</button>`}<button class="small" data-learn-lib="${L.id}">🎯 Learn</button></div></div>`;
+        ${ds ? `<div>${segBar(ds, false)}<div class="small muted segt">${ds.green}/${ds.moves} learned${ds.reviewDue ? ` · ${ds.reviewDue} due` : ''}${!ds.grey && !ds.red && ds.moves ? ' · all done ✓' : ''}</div></div>` : ''}
+        <div class="row">${have ? `<button class="small" data-open-lib="${L.id}">Open</button>` : `<button class="small primary" data-add="${L.id}">+ Add to my files</button>`}<button class="small" data-learn-lib="${L.id}">🎯 Learn</button></div></div>`; };
     const libs = LIBRARY.map(L => ({ L, have: Store.data.files.some(f => f.libId === L.id || (f.name === L.name && f.color === L.color)) }));
     const secL = (items, title) => items.length ? `<div class="dr-gl small muted">${title}</div><div class="libgrid">${items.map(x => libCard(x.L, x.have)).join('')}</div>` : '';
     $('#lib-grid').innerHTML = secL(libs.filter(x => x.have), 'Already added — yours') + secL(libs.filter(x => !x.have), 'Add more');
@@ -2766,7 +2861,7 @@ function fileSig(f) {
   return h.toString(36) + '.' + s.length.toString(36);
 }
 // fingerprints of earlier published versions of each featured file (so copies people never edited can be updated)
-const FEAT_PREV = {"0":["1w5asvm.uj"],"1":["1vr5h44.xy"],"2":["lois9q.tv"],"3":["latlv6.cc","16surfb.cc"],"4":["156zxu2.10u","1jtdw75.1q6"],"5":["z763fa.ov"],"6":["17cjins.px"],"7":["iihacx.bv"],"8":["gy15b7.fb"],"9":["zl2dov.9y"],"10":["1vznx87.et","1jlnlj6.f1","1by9ht0.il"],"11":["hcik9c.fr"],"12":["om4wgx.d1"],"13":["wvsv3j.u9"],"14":["1o5ducc.1ml"]};
+const FEAT_PREV = {"0":["1w5asvm.uj","xbiknx.wr"],"1":["1vr5h44.xy"],"2":["lois9q.tv"],"3":["latlv6.cc","16surfb.cc"],"4":["156zxu2.10u","1jtdw75.1q6"],"5":["z763fa.ov"],"6":["17cjins.px"],"7":["iihacx.bv"],"8":["gy15b7.fb"],"9":["zl2dov.9y"],"10":["1vznx87.et","1jlnlj6.f1","1by9ht0.il"],"11":["hcik9c.fr"],"12":["om4wgx.d1"],"13":["wvsv3j.u9"],"14":["1o5ducc.1ml"],"15":["wcds7z.dn"],"16":["1k5mmc7.1ta"]};
 // keep featured files up to date for people who already have them: replace unedited copies (drill progress kept), add newly published files
 function syncFeatured() {
   const D = Store.data; let upd = 0, add = 0;
@@ -3296,20 +3391,43 @@ function progressChart(fileId, days) {
 }
 
 const HOWTO = [
-  ['🚀 Getting started', `<ol><li><b>Add files</b>: your own (Repertoire → + New file), a starter or featured file (Library), or 🤖 <b>Build with AI</b>.</li><li><b>Drill</b> them until the bars turn green.</li><li><b>Play</b> your lines against Stockfish.</li><li><b>Load your Chess.com games</b> (My Games) to see where you leave your prep and what costs you points.</li><li>Add a free <b>Lichess token</b> in ⚙ Settings for the opening explorer.</li></ol>`],
+  ['🚀 Getting started', `<ol><li><b>Home</b> is your dashboard: your mistake notebook is at the top, and 🎯 <b>Train today's openings</b> starts your daily review.</li><li><b>Add files</b>: your own (Repertoire → + New file), a starter or featured file (Library), or 🤖 <b>Build with AI</b>.</li><li><b>Drill</b> them until the bars turn green.</li><li><b>Play</b> your lines against Stockfish.</li><li><b>Load your Chess.com games</b> (My Games) to see where you leave your prep and what costs you points.</li><li>Add a free <b>Lichess token</b> in ⚙ Settings for the opening explorer.</li></ol>`],
   ['📁 Repertoire — building a file', `Pick a file on the right, then <b>play moves on the board</b> (click or drag, or type a move like <i>Nf3</i> in the box under the board) to add them. Alternatives become side lines. Click any move in the list to jump there; ← → keys step through moves.<br><b>Make main line</b> moves a side line to the top; <b>Delete move &amp; after</b> removes a branch. <b>Edit</b> renames, changes color, resets progress or deletes the file. <b>Start file at current move</b> sets where drills begin (e.g. after 1.e4 c5 2.Nf3).<br>The Stockfish and explorer panels show the engine's view and what people actually play — click a move in either to add it.`],
+  ['💡 Opening explanations', `The featured openings (the site's own files) explain the ideas as you go: the plan behind a move, what to watch for, and the traps. Look for the ✎ mark on a move in the move list, the note under the board in a drill, or the file description in the Library. Every explanation is checked against Stockfish.`],
   ['🎨 Colors &amp; progress bars', `Each of <i>your</i> moves is colored: <span class="dot g"></span><b>green</b> = learned (right 3 times in a row), <span class="dot y"></span><b>yellow</b> = last answer right but not 3 in a row yet, <span class="dot r"></span><b>red</b> = last answer wrong, <span class="dot n"></span><b>gray</b> = never drilled. The dot after each line shows its weakest move. Progress bars use the same four colors — when there's no gray or red left, you've done everything; keep drilling to turn yellow into green.`],
   ['🎯 Drill', `The app plays the opponent's moves from your file; you play yours. Choose a file, all White/Black files, <b>📅 Daily review</b> (everything due), <b>📓 Mistake notebook</b>, or <b>📉 where I left my prep in lost games</b>.<br><b>Learn</b> shows the move; <b>Test</b> doesn't; <b>Weak spots</b> drills only red/shaky lines. <b>In order</b> goes line by line (continuing where lines split); <b>Random</b> shuffles. Every line comes up once per round.<br><b>Hints</b>: first press highlights the piece, second shows the move. A wrong move is checked by Stockfish — it tells you if it's fine (➕ add it to your file) or why it's bad (red arrow). ◀ ▶ under the board look back at earlier moves; ⏮/⏭ go to the previous/next line. Optional ⏱ timer and eval bar.`],
-  ['📓 Mistake notebook', `Every position you miss in a drill, and your mistakes from Game Reviews of your games, are saved here. Review them in Drill → 📓 Mistake notebook: find the right move (two-step hints). Get one right on 4 separate reviews and it's mastered.`],
+  ['📓 Mistake notebook', `Every position you miss in a drill, and your mistakes from Game Reviews of your games, are saved here. Review them in Drill → 📓 Mistake notebook: find the right move (two-step hints). Get one right on 4 separate reviews and it's mastered. It's also at the top of Home, with a board preview of each position — tap one to practise it.`],
   ['🤖 Build a repertoire with AI', `Library → Build a repertoire (or Repertoire → 🤖 Build with AI). Pick an opening or type starting moves, choose your color, depth and size. It adds the replies opponents really play (Lichess database + your Chess.com games) and a strong, practical move for you each time.<br><b>My preferred moves</b>: write how you like to play, one per line, e.g. <i>"In 1. d4 Nf6 2. c4 e6, whatever White plays I like ...c5"</i>. It uses your move wherever it's sound and tells you when it isn't.`],
   ['🧠 Coach &amp; 🏷 Auto-notes', `<b>Coach</b> (in a file) finds gaps: common opponent replies you haven't covered (Lichess, Masters and/or your own games), lines that stop on your move, and moves Stockfish dislikes — each with an Add button. <b>Auto-notes</b> labels positions with opening names, evals and traps. <b>Copy for Claude</b> copies your file with a review request to paste into a chat with Claude.`],
   ['⚔ Play vs AI', `Choose a start (a random line from a file, all your files, or the normal position), your color, a strength from ≈600 to full Stockfish, and an optional clock. While the position is in your files, the AI plays from your prep; when it runs out, Stockfish takes over. You get feedback on every move and a warning when you leave your prep. <b>Premove</b>: move while the AI is thinking (red squares; right-click cancels). Finish with 📊 Game Review.`],
-  ['📊 Analyze &amp; Game Review', `Load any PGN or FEN, or open a game from My Games / Play. <b>Game Review</b> rates every move (Brilliant, Great, Book, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder), shows each player's accuracy and an eval graph (click it to jump), and puts the rating badge on the moved piece. The coach card explains each move and can show the better line. <b>🎯 Practice my mistakes</b> turns your errors into puzzles. <b>Compare with my repertoire</b> shows where the game left your files.`],
+  ['📊 Analyze &amp; Game Review', `Load any PGN or FEN, or open a game from My Games / Play. <b>Game Review</b> rates every move (Brilliant, Great, Book, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder), shows each player's accuracy and an eval graph (click it to jump), and puts the rating badge on the moved piece. The coach card explains each move and can show the better line. <b>🎯 Practice my mistakes</b> turns your errors into puzzles. <b>Compare with my repertoire</b> shows where the game left your files.<br>If the game is one of your ⭐ saved games, the review is <b>saved with it</b>: reopening the game shows the summary, move badges, coach card and eval graph instantly (labelled with the date and depth), with a ↻ <b>Re-run</b> button. If the game changes, the saved review is ignored and you review it fresh.`],
   ['♟ My Games (Chess.com)', `Enter your username and fetch games (up to all time). You'll see your score per opening, a <b>Weak spots</b> report (lines you score 45% or less in, with 🤖 Build file buttons), and for every game where it left your prep. New games sync automatically when the app opens. In the explorer, choose <b>My Chess.com games</b> to see what you and your opponents play, filtered by time control and period.`],
-  ['📚 Library &amp; sharing', `Featured files come with the site; starter files cover popular openings. Import any public <b>Lichess study</b> by link, browse a Lichess user's studies, or <b>publish</b> your file to a study you created (token with Study permission needed). Copy/Download PGN to share a file directly.`],
+  ['📚 Library &amp; sharing', `Featured files come with the site; starter files cover popular openings. Import any public <b>Lichess study</b> by link, browse a Lichess user's studies, or <b>publish</b> your file to a study you created (token with Study permission needed). Copy/Download PGN to share a file directly.<br>Each file card in the Library shows its <b>progress bar</b> once you've added it — green is learned, yellow in progress, red wrong, gray not done.`],
   ['💾 Backups &amp; other devices', `Everything is stored in this browser only. <b>⚙ Settings → Download backup</b> saves your files, progress, notebook and streak. To use another device or browser, open the site there and <b>Restore</b> the backup (or drag the file onto the page). Back up regularly — clearing browser data deletes your progress.`],
   ['⚙ Settings &amp; shortcuts', `Lichess token, explorer ratings/speeds, Chess.com username, board theme, piece style, sounds (🔊 in the top bar), engine depths, notes box. Keys: ← → step through moves, ↑/↓ start/end, <b>f</b> flips the board. Type moves in the box under any board. <b>Arrows:</b> right-click and drag on any board to draw an arrow (Shift = red, Alt/Option = blue); right-click a square to highlight it; draw the same arrow again to remove it. Arrows clear when you move.`],
 ];
+
+// static mini board (no interactivity) for dashboard previews
+function miniBoardHtml(fen, color = 'w') {
+  const pm = {}; fen.split(' ')[0].split('/').forEach((row, ri) => { let f = 0; for (const ch of row) { if (/\d/.test(ch)) f += +ch; else { pm['abcdefgh'[f] + (8 - ri)] = ch; f++; } } });
+  let h = '';
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const sq = color === 'w' ? 'abcdefgh'[c] + (8 - r) : 'abcdefgh'[7 - c] + (r + 1);
+    const f = sq.charCodeAt(0) - 97, rk = +sq[1];
+    const p = pm[sq];
+    h += `<div class="sq ${((f + rk) % 2 ? 'd' : 'l')}">${p ? `<span class="pc ${p === p.toUpperCase() ? 'w' : 'b'}">${GLYPH[p.toLowerCase()]}</span>` : ''}</div>`;
+  }
+  return `<div class="board minib" style="--bs:120px;width:120px;height:120px">${h}</div>`;
+}
+// one trap per day, picked by date from the traps in your files (featured files as fallback)
+function trapOfDay() {
+  const out = [];
+  const collect = (tree, fileName) => { for (const n of Object.values(tree.nodes)) if (n.auto?.trap) out.push({ fen: n.fen, text: n.auto.trap, fileName }); };
+  for (const f of Store.data.files) collect(f.tree, f.name);
+  if (!out.length) for (const F0 of FEATURED) { const t = featuredTree(F0); collect(t.tree, F0.name); }
+  if (!out.length) return null;
+  return out[Math.floor(Date.now() / DAY) % out.length];
+}
 
 // ===================================================================
 // Home dashboard
@@ -3323,49 +3441,51 @@ const Home = {
     const G = Store.data.games; const recent = G.slice(0, 12);
     const rated = G.filter(g => g.end).slice(0, 60).reverse().map(g => +(g.my === 'w' ? g.wr : g.br)).filter(x => x > 0);
     const spark = rated.length > 2 ? (() => { const mn = Math.min(...rated), mx = Math.max(...rated), W = 260, H = 50; const pts = rated.map((r, i) => `${(i / (rated.length - 1) * W).toFixed(1)},${(H - (r - mn) / Math.max(1, mx - mn) * (H - 6) - 3).toFixed(1)}`).join(' '); return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:56px"><polyline points="${pts}" fill="none" stroke="#6aa9ff" stroke-width="2"/></svg><div class="small muted">Rating over your last ${rated.length} games: ${rated[0]} → <b style="color:var(--text)">${rated[rated.length - 1]}</b></div>`; })() : '<div class="small muted">Load your Chess.com games to see your rating trend.</div>';
-    const weak = G.length ? weakSpots(G, 3) : [];
     const lb = Store.S.lastBackup || 0; const needBk = F.length && Date.now() - lb > 7 * DAY;
+    const last = Store.S.lastDrill && F.some(f => f.id === Store.S.lastDrill.fileId) ? Store.S.lastDrill : null;
+    const nbAll = Notebook.list().filter(x => !x.mastered).sort((a, b) => (b.added || 0) - (a.added || 0));
+    const nbDue = Notebook.due().length;
+    const trap = trapOfDay();
+    const nbCard = nbAll.length ? `<div class="card"><h3>📓 Mistake notebook <span class="sp"></span><button class="small primary" id="hm-nball">Practice${nbDue ? ` (${nbDue} due)` : ''}</button></h3>
+      <div class="nb-grid">${nbAll.slice(0, 4).map(e => {
+        const ans = Drill.nbAnswer(e); const num = fullmove(e.fen) + (e.color === 'w' ? '.' : '…');
+        const src = e.src === 'review' ? `from your game${e.from ? ' vs ' + esc(e.from) : ''}` : `drilling ${esc(e.from || 'a file')}`;
+        return `<div class="nb-item" data-nb="${e.id}">${miniBoardHtml(e.fen, e.color)}<div class="nb-tx"><div><b>${num} ${esc(e.played || '')}</b> — best is <b>${esc(ans.san)}</b></div><div class="small muted">${src}</div><div class="small muted">Tap to practice</div></div></div>`;
+      }).join('')}</div>
+      ${nbAll.length > 4 ? `<div class="small muted" style="margin-top:8px">+ ${nbAll.length - 4} more in the notebook</div>` : ''}</div>`
+      : `<div class="card"><h3>📓 Mistake notebook</h3><div class="small">No mistakes saved yet. Run a <b>📊 Game Review</b> on one of your games — your errors land here automatically, ready to practice.</div><div class="row" style="margin-top:8px"><button class="small primary" id="hm-nbfb">Review a game</button></div></div>`;
+    const trapCard = trap ? `<div class="card"><h3>⚠ Trap of the day <span class="sp"></span><span class="small muted">${esc(trap.fileName)}</span></h3>
+      <div class="row" style="align-items:flex-start;gap:12px">${miniBoardHtml(trap.fen, stm(trap.fen))}<div style="flex:1;min-width:200px"><div class="small">${esc(trap.text)}</div><div class="row" style="margin-top:8px"><button class="small primary" id="hm-trap">Try it in Analyze</button></div></div></div></div>` : '';
     v.innerHTML = `<div class="side" style="max-width:1150px;flex:1 1 100%">
       ${needBk ? `<div class="card" style="border-color:#4a5a7a"><div class="row"><div style="flex:1" class="small">💾 <b>${lb ? `Last backup ${Math.floor((Date.now() - lb) / DAY)} days ago.` : 'No backup yet.'}</b> Your files only live in this browser — a backup protects them and lets you use them on your other devices.</div><button class="small primary" id="hm-bk">Download backup</button></div></div>` : ''}
+      ${nbCard}
       <div class="home-grid">
         <div class="card"><h3>Today</h3>
           <div class="big-num">${st.count ? '🔥 ' + st.count : '—'}</div><div class="small muted">${st.count ? `day streak${st.today ? ' · done today ✓' : ' · drill today to keep it'}` : 'no streak yet — drill today to start one'}${st.best ? ` · best ${st.best}` : ''}</div>
           <div style="margin-top:10px" class="small"><b>${dueAll}</b> move${dueAll === 1 ? '' : 's'} due for review · <b>${newAll}</b> not learned yet</div>
-          <div class="row" style="margin-top:10px"><button class="primary" id="hm-daily" ${F.length ? '' : 'disabled'}>📅 Start daily review</button>${Notebook.list().some(x => !x.mastered) ? `<button id="hm-nb">📓 Notebook (${Notebook.due().length} due)</button>` : ''}</div></div>
-        <div class="card"><h3>Quick start</h3><div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
-          <button id="hm-build">🤖 Build a repertoire with AI</button><button id="hm-lib">📚 Starter files & Lichess studies</button><button id="hm-play">⚔ Play my lines vs Stockfish</button><button id="hm-games">♟ ${G.length ? 'Review my Chess.com games' : 'Load my Chess.com games'}</button></div></div>
+          ${last ? `<div class="small" style="margin-top:8px">↩ Continue where you left off: <b>${esc(last.name)}</b> <button class="small" id="hm-cont">Resume</button></div>` : ''}
+          <div class="row" style="margin-top:12px"><button class="primary train-btn" id="hm-train" ${F.length ? '' : 'disabled'}>🎯 Train today's openings</button></div></div>
         <div class="card"><h3>Rating</h3>${spark}
           <div class="row" style="margin-top:8px;gap:3px">${recent.map(g => `<span class="res ${g.res}" title="${esc(g.opening)} — ${g.my === 'w' ? g.black : g.white}">${g.res}</span>`).join('') || '<span class="small muted">No games yet</span>'}</div></div>
       </div>
+      ${trapCard}
       <details class="card howto" ${Store.S.howtoOpen ? 'open' : ''}><summary><b>❓ How to use Opening Lab</b> <span class="muted small">— a guide to every feature (click to open)</span></summary>
         <input type="text" id="hm-hsearch" placeholder="Search the guide… e.g. drill, premove, backup" style="width:100%;margin:10px 0 4px">
         <div id="hm-howto">${HOWTO.map(([t, b]) => `<details class="hsec"><summary>${t}</summary><div class="small">${b}</div></details>`).join('')}</div>
       </details>
       <div class="card"><h3>📈 Progress <span class="sp"></span><select class="small" id="hm-pf"><option value="">All files</option>${F.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select><select class="small" id="hm-pr"><option value="14">2 weeks</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></h3><div id="hm-prog"></div></div>
-      <div class="card"><h3>My files <span class="sp"></span><button class="small" id="hm-new">+ New file</button></h3>
-        ${F.length ? `<table><tr><th>File</th><th>Lines</th><th>Learned</th><th>Due</th><th></th></tr>${stats.map(({ f, s }) => `<tr><td><span class="pill ${f.color}">${f.color === 'w' ? 'W' : 'B'}</span> ${esc(f.name)}</td><td>${s.lines}</td>
-          <td style="min-width:160px">${segBar(s, false)}<span class="small muted">${s.green}/${s.moves} learned${!s.grey && !s.red && s.moves ? ' · all done ✓' : ''}</span></td><td>${s.reviewDue || ''}</td>
-          <td style="white-space:nowrap"><button class="small" data-hopen="${f.id}">Open</button> <button class="small" data-hdrill="${f.id}">🎯 Drill</button></td></tr>`).join('')}</table>` : '<div class="small muted">No files yet — build one with AI, add a starter file, or create your own in Repertoire.</div>'}
-      </div>
-      <div class="card"><h3>Weak spots from your games <span class="sp"></span>${G.length ? '<button class="small primary" id="hm-gdrill">🎯 Drill where I left my prep</button><button class="small" id="hm-weak">Full report</button>' : ''}</h3><div id="hm-weakt">${G.length ? weakHtml(weak, false) : '<div class="small muted">Load your Chess.com games (My Games tab) to find the openings that cost you the most points.</div>'}</div></div>
     </div>`;
-    $('#hm-daily').onclick = () => Drill.startDaily();
+    $('#hm-train').onclick = () => Drill.startDaily();
     $('#v-home details.howto').ontoggle = e => { Store.S.howtoOpen = e.target.open; Store.save(); };
     $('#hm-hsearch').oninput = e => { const q = e.target.value.trim().toLowerCase(); $$('#hm-howto .hsec').forEach(d => { const hit = !q || d.textContent.toLowerCase().includes(q); d.style.display = hit ? '' : 'none'; d.open = !!q && hit; }); };
     if ($('#hm-bk')) $('#hm-bk').onclick = () => saveBackup();
     const drawP = () => { $('#hm-prog').innerHTML = progressChart($('#hm-pf').value || null, +$('#hm-pr').value); };
     $('#hm-pf').onchange = drawP; $('#hm-pr').onchange = drawP; drawP();
-    if ($('#hm-nb')) $('#hm-nb').onclick = () => Drill.startNotebook();
-    $('#hm-build').onclick = () => Builder.open();
-    $('#hm-lib').onclick = () => switchView('lib');
-    $('#hm-play').onclick = () => switchView('play');
-    $('#hm-games').onclick = () => switchView('games');
-    $('#hm-new').onclick = () => { switchView('rep'); Rep.newFile(); };
-    if ($('#hm-gdrill')) $('#hm-gdrill').onclick = () => Drill.startGames();
-    if ($('#hm-weak')) $('#hm-weak').onclick = () => { switchView('games'); setTimeout(() => $('#gm-weak')?.scrollIntoView({ behavior: 'smooth' }), 50); };
-    $$('[data-hopen]', v).forEach(b => b.onclick = () => { Rep.fileId = b.dataset.hopen; Rep.nodeId = fileStart(Rep.file()); switchView('rep'); });
-    $$('[data-hdrill]', v).forEach(b => b.onclick = () => { Drill.selectFile(b.dataset.hdrill); switchView('drill'); Drill.start(); });
-    wireWeak($('#hm-weakt'), weak);
+    if ($('#hm-nball')) $('#hm-nball').onclick = () => Drill.startNotebook();
+    if ($('#hm-nbfb')) $('#hm-nbfb').onclick = () => switchView('games');
+    $$('[data-nb]', v).forEach(b => b.onclick = () => Drill.startNotebookEntry(b.dataset.nb));
+    if ($('#hm-cont')) $('#hm-cont').onclick = () => { Drill.selectFile(last.fileId); switchView('drill'); Drill.start(); };
+    if ($('#hm-trap')) $('#hm-trap').onclick = () => { Ana.loadMoves(trap.fen, [], null, stm(trap.fen)); switchView('ana'); };
   },
   onHide() { },
 };

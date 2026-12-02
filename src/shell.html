@@ -113,6 +113,12 @@ main{padding:18px 22px}
 .sug{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #2a2f3a}
 .sug .tx{flex:1}
 .tree .var.blk{display:block;margin-left:16px;padding-left:8px;border-left:2px solid var(--line)}
+/* rows of 2 (Analyze move list): number + White + Black per row */
+.tree.rows{display:grid;grid-template-columns:30px 1fr 1fr;gap:2px 4px;align-items:center;line-height:1.7}
+.tree.rows .n{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.tree.rows .var{grid-column:1/-1}
+.tree.rows .mv{margin-right:0}
+.tree.rows .mv.empty{visibility:hidden}
 .noteflag{font-size:11px;margin-left:2px;opacity:.8}
 .mv.brilliant{background:rgba(0,178,169,.28);color:#7ff0e6}.mv.great{background:rgba(47,125,225,.28);color:#8fc2ff}
 .mv.book{background:rgba(168,136,101,.22);color:#d8b48f}.mv.best{background:rgba(129,182,76,.25);color:#a8d98a}.mv.excellent{background:rgba(92,201,138,.22);color:#8fe6b6}.mv.good{background:rgba(149,183,118,.18);color:#b5c99a}.mv.miss{background:rgba(255,119,105,.25);color:#ff8f84}
@@ -271,6 +277,13 @@ details summary{cursor:pointer;color:var(--muted)}
 .wk-btns{margin-top:auto;padding-top:4px;display:flex;gap:4px;flex-wrap:wrap}
 .cmp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cmp-grid .dr-opt{cursor:default;min-height:0;gap:3px}.cmp-grid .dr-t{white-space:normal}
 .an-open{margin:0 0 8px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);font-size:13px}
+/* dashboard: mini boards + mistake notebook */
+.board.minib{flex:0 0 auto;box-shadow:0 2px 8px rgba(0,0,0,.4);pointer-events:none}
+.nb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.nb-item{display:flex;gap:10px;align-items:flex-start;padding:8px;border:1px solid var(--line);border-radius:10px;cursor:pointer;background:var(--panel2)}
+.nb-item:hover{border-color:#4a556e}
+.nb-tx{min-width:0}
+.train-btn{flex:1;padding:11px 14px;font-size:15px}
 </style>
 </head>
 <body>
