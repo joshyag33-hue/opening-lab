@@ -424,17 +424,62 @@ const fmtScore = l => { if (!l) return '…'; if (l.mate != null) return (l.mate
 const winPct = cp => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-2000, Math.min(2000, cp)))) - 1);
 function terminalEval(fen) { const s = gameStatus(fen); if (!s.over) return null; if (s.winner) return { cp: null, mate: 0, pv: [], forced: s.winner === 'w' ? 10000 : -10000 }; return { cp: 0, mate: null, pv: [] }; }
 const evalCp = l => l?.forced ?? scoreCp(l);
+// Move classifications — SINGLE source of truth for icon + colour.
+// Chess.com set (unicode glyphs + colours only; no Chess.com image assets).
+// Every surface — board badge, move list, summary table, coach card, key
+// moments, eval-graph dots — reads icon/colour from CLS, never its own map.
 const CLS = {
-  book: { sym: '', label: 'Book', tag: '📖 Book', icon: '📖' },
-  best: { sym: '', label: 'Best', tag: '★ Best', icon: '★' }, excellent: { sym: '', label: 'Excellent', tag: 'Excellent', icon: '👍' }, good: { sym: '', label: 'Good', tag: 'Good', icon: '✓' },
-  inaccuracy: { sym: '?!', label: 'Inaccuracy', tag: '?! Inaccuracy', icon: '?!' }, mistake: { sym: '?', label: 'Mistake', tag: '? Mistake', icon: '?' },
-  miss: { sym: '?', label: 'Miss', tag: '✗ Miss', icon: '✗' }, blunder: { sym: '??', label: 'Blunder', tag: '?? Blunder', icon: '??' },
+  brilliant: { sym: '!!', label: 'Brilliant', tag: '!! Brilliant', icon: '!!', color: '#00b2a9' },
+  great: { sym: '!', label: 'Great', tag: '! Great', icon: '!', color: '#2f7de1' },
+  book: { sym: '📖', label: 'Book', tag: '📖 Book', icon: '📖', color: '#a88865' },
+  best: { sym: '★', label: 'Best', tag: '★ Best', icon: '★', color: '#81b64c' },
+  excellent: { sym: '👍', label: 'Excellent', tag: '👍 Excellent', icon: '👍', color: '#5cc98a' },
+  good: { sym: '✓', label: 'Good', tag: '✓ Good', icon: '✓', color: '#95b776' },
+  inaccuracy: { sym: '?!', label: 'Inaccuracy', tag: '?! Inaccuracy', icon: '?!', color: '#f7c631' },
+  mistake: { sym: '?', label: 'Mistake', tag: '? Mistake', icon: '?', color: '#ffa459' },
+  miss: { sym: '✗', label: 'Miss', tag: '✗ Miss', icon: '✗', color: '#ff7769' },
+  blunder: { sym: '??', label: 'Blunder', tag: '?? Blunder', icon: '??', color: '#fa412d' },
 };
-function classify(beforeCp, afterCp, color, played, best) {
+const clsColor = c => CLS[c]?.color || '#9aa3b5';
+const clsIcon = c => CLS[c]?.icon || '';
+// Piece values for sacrifice detection (pawn=1, knight/bishop=3, rook=5, queen=9).
+const PIECE_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+function materialNet(fen, color) {
+  // Net material for `color` (own pieces minus opponent's), in pawn units.
+  let own = 0, opp = 0;
+  for (const row of fen.split(' ')[0].split('/')) for (const ch of row) {
+    if (/[pnbrqk]/.test(ch)) { const v = PIECE_VAL[ch]; if (color === 'b') own += v; else opp += v; }
+    else if (/[PNBRQK]/.test(ch)) { const v = PIECE_VAL[ch.toLowerCase()]; if (color === 'w') own += v; else opp += v; }
+  }
+  return own - opp;
+}
+function pieceAtFen(fen, sq) {
+  const f = sq.charCodeAt(0) - 97, rk = +sq[1];
+  const rows = fen.split(' ')[0].split('/');
+  const row = rows[8 - rk]; let file = 0;
+  for (const ch of row) { if (/\d/.test(ch)) file += +ch; else { if (file === f) return ch.toLowerCase(); file++; } }
+  return null;
+}
+function legalMoveCount(fen) { try { return new Chess(fen).moves().length; } catch (e) { return 0; } }
+// Classify one move from engine evals (centipawns, White's perspective).
+// Bands are Chess.com's published Classification V2 expected-points table,
+// as win% (expected points = win%/100): Excellent <2, Good <5, Inaccuracy
+// <10, Mistake <20, Blunder >=20. Best = engine top move (or a mate at
+// least as short as the engine's).
+// NO rating adjustment: one unadjusted win% curve (winPct, the Lichess
+// logistic) for everyone. Rating varies by time control, PGN headers may
+// lack it, and Chess.com's exact rating formula is unpublished — so a
+// rating-adjusted score would be unreproducible guesswork in this trainer.
+// opts: { brilliant, great, legalCount, mateBest } — Brilliant/Great are
+// decided by the caller (needs MultiPV + material), not here.
+function classify(beforeCp, afterCp, color, played, best, opts = {}) {
   const s = color === 'w' ? 1 : -1;
   const drop = winPct(s * beforeCp) - winPct(s * afterCp);
-  let cls = drop < 3 ? 'excellent' : drop < 10 ? 'good' : drop < 20 ? 'inaccuracy' : drop < 30 ? 'mistake' : 'blunder';
-  if (played === best) cls = 'best';
+  if (opts.legalCount === 1) return { cls: (played === best || opts.mateBest) ? 'best' : 'good', drop }; // forced: only one legal move — don't punish it
+  if (opts.brilliant) return { cls: 'brilliant', drop };
+  if (opts.great) return { cls: 'great', drop };
+  if (played === best || opts.mateBest) return { cls: 'best', drop };
+  const cls = drop < 2 ? 'excellent' : drop < 5 ? 'good' : drop < 10 ? 'inaccuracy' : drop < 20 ? 'mistake' : 'blunder';
   return { cls, drop };
 }
 function setEvalBar(el, line, orientation = 'w') {
@@ -544,7 +589,7 @@ class Board {
       if (this.premove && (sq === this.premove.from || sq === this.premove.to)) d.classList.add('pre');
       if (this.marks.includes(sq)) d.classList.add('mark');
       if (this.userMarks.includes(sq)) d.classList.add('umark');
-      const bdg = this.badge && this.badge.sq === sq ? `<span class="bdg ${this.badge.cls}">${{ book: '📖', best: '★', excellent: '!', good: '✓', inaccuracy: '?!', mistake: '?', miss: '✗', blunder: '??' }[this.badge.cls] || ''}</span>` : '';
+      const bdg = this.badge && this.badge.sq === sq ? `<span class="bdg ${this.badge.cls}">${clsIcon(this.badge.cls)}</span>` : '';
       let html = '';
       if (c === 0) html += `<span class="coord r">${rk}</span>`;
       if (r === 7) html += `<span class="coord f">${'abcdefgh'[f]}</span>`;
@@ -1736,7 +1781,7 @@ const Play = {
       for (const m of [cells[i], cells[i + 1]]) {
         if (!m) { h += '<span class="m"></span>'; continue; }
         const tag = m.cls && (CLS[m.cls].sym || m.cls === 'best') ? ` <span class="tag ${m.cls}">${CLS[m.cls].sym || '★'}</span>` : '';
-        h += `<span class="m ${m.by === 'book' || m.by === 'prep' || m.book ? 'book' : ''}" title="${m.by === 'prep' ? 'AI move from your file' : ''}">${esc(m.san)}${tag}</span>`;
+        h += `<span class="m ${m.cls || ''} ${m.by === 'book' || m.by === 'prep' || m.book ? 'book' : ''}" title="${m.by === 'prep' ? 'AI move from your file' : ''}">${esc(m.san)}${tag}</span>`;
       }
     }
     $('#pl-moves').innerHTML = h; $('#pl-moves').scrollTop = 1e6;
@@ -1971,7 +2016,7 @@ const Ana = {
     const ml = this.mainline(); if (ml.length < 2) { toast('Load a game or play some moves first'); return; }
     let depth = 18, scope = 999;
     if (!opts.auto) {
-      const choice = await modal('📊 Game Review', `<p class="small">Like Chess.com's Game Review: Stockfish 18 checks every move, rates it (Book, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder), and works out each player's accuracy.</p>
+      const choice = await modal('📊 Game Review', `<p class="small">Like Chess.com's Game Review: Stockfish 18 checks every move, rates it (Brilliant, Great, Book, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder), and works out each player's accuracy.</p>
         <label>Depth</label><select id="rv-d"><option value="14">Quick — depth 14</option><option value="18" selected>Standard — depth 18</option><option value="22">Deep — depth 22 (slower)</option></select>
         <label>How much?</label><select id="rv-n"><option value="999" selected>Whole game</option><option value="40">First 20 moves</option><option value="24">Opening only (first 12 moves)</option></select>`,
         [{ label: 'Cancel', value: null }, { label: 'Start review', cls: 'primary', onClick: box => { box._v = { d: +$('#rv-d', box).value, n: +$('#rv-n', box).value }; }, value: 'ok' }]);
@@ -1994,8 +2039,10 @@ const Ana = {
     for (let i = 0; i < nodes.length && this.reviewing; i++) {
       rep.innerHTML = `<div class="small muted"><span class="spin"></span> Game Review… move ${Math.ceil(i / 2)} of ${Math.ceil((nodes.length - 1) / 2)}</div><div class="prog" style="margin-top:6px"><div style="width:${Math.round(i / nodes.length * 100)}%"></div></div>`;
       const term = terminalEval(nodes[i].fen);
-      if (term) ev[i] = { best: null, line: term };
-      else { const r = await ENG.eval.queue(nodes[i].fen, { depth }); ev[i] = { best: r.best, line: r.lines[0] }; }
+      if (term) ev[i] = { best: null, line: term, lines: [term] };
+      // MultiPV 3: the 2nd-best line is needed for Great (only good move)
+      // and Brilliant (best/near-best + sacrifice) — single-PV can't tell.
+      else { const r = await ENG.eval.queue(nodes[i].fen, { depth, multipv: 3 }); ev[i] = { best: r.best, line: r.lines[0], lines: r.lines }; }
     }
     const stopped = !this.reviewing; this.reviewing = false; $('#an-review').textContent = '📊 Game Review';
     const info = new Map(); this.ann = {};
@@ -2005,15 +2052,47 @@ const Ana = {
       const node = nodes[i]; const col = stm(nodes[i - 1].fen); const s = col === 'w' ? 1 : -1;
       const b = evalCp(ev[i - 1].line), a = evalCp(ev[i].line);
       const wb = winPct(s * b), wa = winPct(s * a);
-      let { cls } = classify(b, a, col, node.uci, ev[i - 1].best);
       const cpLoss = s * (b - a); // centipawns this move gave away, from the mover's side
+      const legalCount = legalMoveCount(nodes[i - 1].fen);
+      // Mate at least as short as the engine's counts as Best even if it
+      // isn't the engine's exact top move (several mating moves can exist).
+      const afterMate = ev[i].line?.mate != null ? s * ev[i].line.mate : null;
+      const bestMate = ev[i - 1].line?.mate != null ? s * ev[i - 1].line.mate : null;
+      const mateBest = afterMate != null && afterMate > 0 && (bestMate == null || afterMate <= bestMate);
+      // Second-best line (MultiPV 2): how much worse is the next-best move?
+      const secondLine = ev[i - 1].lines?.[1];
+      const gapCp = secondLine ? s * (evalCp(ev[i - 1].lines[0]) - evalCp(secondLine)) : null;
+      // Brilliant (!!): best/near-best + a sound piece sacrifice, kept rare
+      // on purpose. Sacrifice = net material (>= a minor piece) given up
+      // after the opponent's best reply one ply later, following the
+      // engine's PV — so an ordinary trade caught mid-recapture is not
+      // mistaken for one. Skip if already crushing, if the position after
+      // is bad, if it's a pawn, or if it's the only legal move.
+      let sacLoss = 0;
+      { const replyUci = ev[i].line?.pv?.[0]; let replyFen = nodes[i].fen;
+        if (replyUci) { const r = tryMove(nodes[i].fen, replyUci); if (r) replyFen = r.fen; }
+        sacLoss = materialNet(nodes[i - 1].fen, col) - materialNet(replyFen, col); }
+      const movedPiece = pieceAtFen(nodes[i - 1].fen, node.uci.slice(0, 2));
+      const isBrilliant = (node.uci === ev[i - 1].best || cpLoss <= 10) && sacLoss >= 2 && (PIECE_VAL[movedPiece] || 0) >= 3 && s * a >= -50 && Math.abs(s * b) <= 600 && legalCount > 1;
+      // Great (!): best/near-best and the only good move (2nd-best >=150cp
+      // worse), or a move that flips the game (losing to equal, equal to
+      // winning). Brilliant takes priority — a move is never both.
+      // The only-good-move branch also needs wa >= 40: a forced recapture
+      // in a position that is already lost (accuracy ~30) is the best move
+      // there, but it is not a Great move.
+      const isGreat = !isBrilliant && (node.uci === ev[i - 1].best || cpLoss <= 25) && ((gapCp != null && gapCp >= 150 && Math.abs(s * b) <= 600 && wa >= 40) || (wb < 50 && wa >= 60) || (wb < 40 && wa >= 50));
+      let { cls } = classify(b, a, col, node.uci, ev[i - 1].best, { legalCount, brilliant: isBrilliant, great: isGreat, mateBest });
       if (book.has(node.id) && cpLoss <= 30 && !['inaccuracy', 'mistake', 'blunder'].includes(cls)) cls = 'book';
-      // Miss: the opponent just erred and you didn't punish it
-      else if (['inaccuracy', 'mistake'].includes(cls) && ['mistake', 'blunder'].includes(prevCls) && wb >= 60) cls = 'miss';
+      // Miss: the opponent just erred and you didn't punish it — you had
+      // a winning position (wb >= 60) and let it slip below 60 without
+      // losing material for it (a material loss stays a Mistake/Blunder).
+      else if (['inaccuracy', 'mistake'].includes(cls) && ['mistake', 'blunder'].includes(prevCls) && wb >= 60 && wa < 60) cls = 'miss';
       const acc = cls === 'book' ? 100 : Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * Math.max(0, wb - wa)) - 3.1669 + 1));
       const bestSan = ev[i - 1].best ? tryMove(nodes[i - 1].fen, ev[i - 1].best)?.san : null;
       info.set(node.id, { cls, col, acc, before: ev[i - 1].line, after: ev[i].line, best: ev[i - 1].best, bestSan, fenB: nodes[i - 1].fen, ply: i });
-      if (cls !== 'excellent' && cls !== 'good') this.ann[node.id] = { cls, sym: CLS[cls]?.sym || '' };
+      // Move list shows the icon for EVERY class now (was: bad moves only,
+      // and Miss showed '?' instead of '✗'). renderTree reads CLS via ann.
+      this.ann[node.id] = { cls, sym: CLS[cls]?.sym || '' };
       prevCls = cls;
     }
     const H = this.headers || {};
@@ -2028,11 +2107,11 @@ const Ana = {
     const R = this.rev; if (!R) return; const rep = $('#an-report');
     const sides = ['w', 'b'];
     const acc = c => { const a = [...R.info.values()].filter(x => x.col === c).map(x => x.acc); if (!a.length) return null; const mean = a.reduce((x, y) => x + y, 0) / a.length; const harm = a.length / a.reduce((x, y) => x + 1 / Math.max(1, y), 0); return (mean + harm) / 2; };
-    const order = ['book', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+    const order = ['brilliant', 'great', 'book', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'miss', 'blunder'];
     const cnt = (c, k) => [...R.info.values()].filter(x => x.col === c && x.cls === k).length;
     let h = `<div class="rv-sum">
       <div class="rv-head"><div></div>${sides.map(c => `<div class="rv-p ${this.myColor === c ? 'me' : ''}"><span class="pill ${c}">${c === 'w' ? 'White' : 'Black'}</span> ${esc(R.names[c])}${this.myColor === c ? ' (you)' : ''}</div>`).join('')}</div>
-      <div class="rv-head"><div class="muted small">Accuracy</div>${sides.map(c => { const a = acc(c); return `<div class="rv-acc ${c}">${a == null ? '–' : a.toFixed(1)}</div>`; }).join('')}</div>
+      <div class="rv-head"><div class="muted small">Accuracy</div>${sides.map(c => { const a = acc(c); const band = a == null ? '' : a >= 85 ? 'acc-hi' : a >= 70 ? 'acc-mid' : 'acc-lo'; return `<div class="rv-acc ${c} ${band}">${a == null ? '–' : a.toFixed(1)}</div>`; }).join('')}</div>
       ${order.map(k => `<div class="rv-row"><div><span class="rv-ic ${k}">${CLS[k].icon}</span> ${CLS[k].label}</div>${sides.map(c => `<div class="rv-n ${k}">${cnt(c, k) || '<span class="muted">0</span>'}</div>`).join('')}</div>`).join('')}
     </div>
     <div class="rv-graph" id="rv-graph"></div>`;
@@ -2042,7 +2121,7 @@ const Ana = {
     if (!key.length) h += '<div class="small muted">No mistakes, misses or blunders' + (me ? ' by you' : '') + ' 👏</div>';
     for (const [id, x] of key) {
       const n = this.tree.nodes[id]; const p = this.tree.nodes[n.parent]; const num = fullmove(p.fen) + (stm(p.fen) === 'w' ? '.' : '…');
-      h += `<div class="fb ${x.cls === 'miss' ? 'mistake' : x.cls}" style="margin-top:6px;cursor:pointer" data-id="${id}"><div class="t">${CLS[x.cls].icon} ${num} ${esc(n.san)} — ${CLS[x.cls].label}</div><div class="small">${fmtScore(x.before)} → ${fmtScore(x.after)} · Best: <b>${esc(x.bestSan || '?')}</b></div></div>`;
+      h += `<div class="fb ${x.cls}" style="margin-top:6px;cursor:pointer" data-id="${id}"><div class="t"><span class="rv-ic ${x.cls}">${CLS[x.cls].icon}</span> ${num} ${esc(n.san)} — ${CLS[x.cls].label}</div><div class="small">${fmtScore(x.before)} → ${fmtScore(x.after)} · Best: <b>${esc(x.bestSan || '?')}</b></div></div>`;
     }
     if (stopped) h = '<div class="small muted">Review stopped early — results so far:</div>' + h;
     rep.innerHTML = h;
@@ -2057,7 +2136,7 @@ const Ana = {
     let d = `M0,${Hh} `; for (let i = 0; i < N; i++) d += `L${x(i).toFixed(1)},${y(i).toFixed(1)} `; d += `L${W},${Hh} Z`;
     const cur = R.nodes.findIndex(n => n.id === this.nodeId);
     let dots = '';
-    for (const [id, inf] of R.info) if (['inaccuracy', 'mistake', 'blunder', 'miss'].includes(inf.cls)) dots += `<circle cx="${x(inf.ply)}" cy="${y(inf.ply)}" r="4" fill="${{ inaccuracy: '#f0c050', mistake: '#f08c3c', miss: '#f08c3c', blunder: '#ef5a5a' }[inf.cls]}" stroke="#222" stroke-width="1"/>`;
+    for (const [id, inf] of R.info) { const big = ['brilliant', 'great', 'blunder'].includes(inf.cls); dots += `<circle cx="${x(inf.ply)}" cy="${y(inf.ply)}" r="${big ? 4.5 : 3}" fill="${clsColor(inf.cls)}" stroke="#222" stroke-width="1"/>`; }
     el.innerHTML = `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" style="width:100%;height:110px;display:block;cursor:pointer;border-radius:6px;background:#403d39">
       <path d="${d}" fill="#f4f4f4"/><line x1="0" x2="${W}" y1="${Hh / 2}" y2="${Hh / 2}" stroke="#999" stroke-dasharray="3 3" stroke-width="1"/>
       ${cur >= 0 ? `<line x1="${x(cur)}" x2="${x(cur)}" y1="0" y2="${Hh}" stroke="#6aa9ff" stroke-width="2"/>` : ''}${dots}</svg>`;
@@ -2069,10 +2148,10 @@ const Ana = {
     if (this.practice) return;
     if (!inf) { el.innerHTML = ''; el.style.display = 'none'; return; }
     { const nn = this.tree.nodes[this.nodeId]; if (nn?.uci) this.board.setBadge({ sq: nn.uci.slice(2, 4), cls: inf.cls }); }
-    const n = this.tree.nodes[this.nodeId]; const good = ['book', 'best', 'excellent', 'good'].includes(inf.cls);
-    const phr = { book: 'is a book move', best: 'is the best move', excellent: 'is excellent', good: 'is good', inaccuracy: 'is an inaccuracy', mistake: 'is a mistake', miss: 'is a miss — you could have punished the last move', blunder: 'is a blunder' }[inf.cls];
+    const n = this.tree.nodes[this.nodeId]; const good = ['brilliant', 'great', 'book', 'best', 'excellent', 'good'].includes(inf.cls);
+    const phr = { brilliant: 'is brilliant!!', great: 'is a great move!', book: 'is a book move', best: 'is the best move', excellent: 'is excellent', good: 'is good', inaccuracy: 'is an inaccuracy', mistake: 'is a mistake', miss: 'is a miss — you could have punished the last move', blunder: 'is a blunder' }[inf.cls];
     el.style.display = '';
-    el.innerHTML = `<div class="fb ${inf.cls === 'miss' ? 'mistake' : inf.cls}"><div class="t"><span class="rv-ic ${inf.cls}">${CLS[inf.cls].icon}</span> ${esc(n.san)} ${phr}</div>
+    el.innerHTML = `<div class="fb ${inf.cls}"><div class="t"><span class="rv-ic ${inf.cls}">${CLS[inf.cls].icon}</span> ${esc(n.san)} ${phr}</div>
       <div class="small">Eval: ${fmtScore(inf.before)} → <b>${fmtScore(inf.after)}</b>${!good || (inf.cls !== 'best' && inf.cls !== 'book') ? ` · Best was <b>${esc(inf.bestSan || '?')}</b>` : ''}</div>
       ${!good && inf.before?.pv?.length ? `<div class="small muted" style="margin-top:2px">Best line: ${esc(pvToSan(inf.fenB, inf.before.pv, 8))} <button class="small" id="co-showline">Show on board</button></div>` : ''}</div>`;
     if (inf.best && inf.cls !== 'best' && inf.cls !== 'book') this.board.setArrows([{ from: inf.best.slice(0, 2), to: inf.best.slice(2, 4), color: 'g', op: .75 }]);
@@ -3131,7 +3210,7 @@ const HOWTO = [
   ['🤖 Build a repertoire with AI', `Library → Build a repertoire (or Repertoire → 🤖 Build with AI). Pick an opening or type starting moves, choose your color, depth and size. It adds the replies opponents really play (Lichess database + your Chess.com games) and a strong, practical move for you each time.<br><b>My preferred moves</b>: write how you like to play, one per line, e.g. <i>"In 1. d4 Nf6 2. c4 e6, whatever White plays I like ...c5"</i>. It uses your move wherever it's sound and tells you when it isn't.`],
   ['🧠 Coach &amp; 🏷 Auto-notes', `<b>Coach</b> (in a file) finds gaps: common opponent replies you haven't covered (Lichess, Masters and/or your own games), lines that stop on your move, and moves Stockfish dislikes — each with an Add button. <b>Auto-notes</b> labels positions with opening names, evals and traps. <b>Copy for Claude</b> copies your file with a review request to paste into a chat with Claude.`],
   ['⚔ Play vs AI', `Choose a start (a random line from a file, all your files, or the normal position), your color, a strength from ≈600 to full Stockfish, and an optional clock. While the position is in your files, the AI plays from your prep; when it runs out, Stockfish takes over. You get feedback on every move and a warning when you leave your prep. <b>Premove</b>: move while the AI is thinking (red squares; right-click cancels). Finish with 📊 Game Review.`],
-  ['📊 Analyze &amp; Game Review', `Load any PGN or FEN, or open a game from My Games / Play. <b>Game Review</b> rates every move (Book, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder), shows each player's accuracy and an eval graph (click it to jump), and puts the rating badge on the moved piece. The coach card explains each move and can show the better line. <b>🎯 Practice my mistakes</b> turns your errors into puzzles. <b>Compare with my repertoire</b> shows where the game left your files.`],
+  ['📊 Analyze &amp; Game Review', `Load any PGN or FEN, or open a game from My Games / Play. <b>Game Review</b> rates every move (Brilliant, Great, Book, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder), shows each player's accuracy and an eval graph (click it to jump), and puts the rating badge on the moved piece. The coach card explains each move and can show the better line. <b>🎯 Practice my mistakes</b> turns your errors into puzzles. <b>Compare with my repertoire</b> shows where the game left your files.`],
   ['♟ My Games (Chess.com)', `Enter your username and fetch games (up to all time). You'll see your score per opening, a <b>Weak spots</b> report (lines you score 45% or less in, with 🤖 Build file buttons), and for every game where it left your prep. New games sync automatically when the app opens. In the explorer, choose <b>My Chess.com games</b> to see what you and your opponents play, filtered by time control and period.`],
   ['📚 Library &amp; sharing', `Featured files come with the site; starter files cover popular openings. Import any public <b>Lichess study</b> by link, browse a Lichess user's studies, or <b>publish</b> your file to a study you created (token with Study permission needed). Copy/Download PGN to share a file directly.`],
   ['💾 Backups &amp; other devices', `Everything is stored in this browser only. <b>⚙ Settings → Download backup</b> saves your files, progress, notebook and streak. To use another device or browser, open the site there and <b>Restore</b> the backup (or drag the file onto the page). Back up regularly — clearing browser data deletes your progress.`],
