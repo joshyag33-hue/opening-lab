@@ -461,6 +461,82 @@ function pieceAtFen(fen, sq) {
   return null;
 }
 function legalMoveCount(fen) { try { return new Chess(fen).moves().length; } catch (e) { return 0; } }
+function isCaptureMove(fen, uci) {
+  // Destination occupied, or a pawn moving diagonally to an empty square
+  // (en passant).
+  const from = uci.slice(0, 2), to = uci.slice(2, 4);
+  if (pieceAtFen(fen, to)) return true;
+  const p = pieceAtFen(fen, from);
+  return p === 'p' && from[0] !== to[0];
+}
+// Follow the engine PV through captures only, until the position is
+// quiet (no capture left in the PV, max 6 plies) — but ONLY captures on
+// the square the sacrificed piece landed on (targetSq). The exchange
+// that decides whether a move is a sacrifice is the one on that square:
+// the opponent takes the piece, you take back on the same square, and
+// so on. A capture on a different square is a follow-up tactic (e.g.
+// after 13.Rxd7 in the Opera Game, Bxe7+ wins the queen) and must not
+// be counted in the sacrifice — following every capture in the PV
+// measures the whole combination, not the sacrifice.
+// Returns { sacLoss, finalFen }: how much material the mover is down
+// after that exchange finishes. A trade offer is level again here; a
+// real sacrifice is still down a piece or more. The old code measured
+// after ONE ply only, so a trade offer (opponent takes, you recapture
+// next move) looked like a sacrifice.
+function quiescentSac(fenBefore, fenAfter, pv, color, targetSq) {
+  const netBefore = materialNet(fenBefore, color);
+  let fen = fenAfter, plies = 0;
+  for (const u of (pv || []).slice(0, 8)) {
+    if (plies >= 6) break;
+    if (u.slice(2, 4) !== targetSq) break; // exchange moved elsewhere — stop
+    if (!isCaptureMove(fen, u)) break;
+    const m = tryMove(fen, u);
+    if (!m) break;
+    fen = m.fen; plies++;
+  }
+  return { sacLoss: netBefore - materialNet(fen, color), finalFen: fen, plies };
+}
+// Follow the full PV (any moves, max 8 plies) to its end position.
+function pvEndFen(fenAfter, pv) {
+  let fen = fenAfter;
+  for (const u of (pv || []).slice(0, 8)) { const m = tryMove(fen, u); if (!m) break; fen = m.fen; }
+  return fen;
+}
+// Offered sacrifice: the moved piece is left where the opponent can
+// capture it. For each such capture, the mover's best recapture on that
+// square; the opponent picks the capture that leaves the mover worst
+// off. Returns { loss, drawAfterCapture }: loss is how much material the
+// mover is down if the piece is taken (after the best recapture);
+// drawAfterCapture is true if taking the piece — or the best recapture
+// after it — ends the game in a draw (stalemate / insufficient material).
+// This is the draw-sacrifice case: the opponent declines the sac in the
+// engine PV (taking it also draws), so the PV never shows a material
+// loss, but the piece is genuinely offered.
+function offeredSac(fenBefore, fenAfter, movedTo, color) {
+  const netBefore = materialNet(fenBefore, color);
+  let loss = 0, drawAfterCapture = false;
+  try {
+    const c = new Chess(fenAfter);
+    const caps = c.moves({ verbose: true }).filter(m => m.to === movedTo && m.captured);
+    for (const cap of caps) {
+      const f1 = tryMove(fenAfter, cap.from + cap.to + (cap.promotion || ''));
+      if (!f1) continue;
+      const st1 = gameStatus(f1.fen);
+      if (st1.over && !st1.winner) drawAfterCapture = true;
+      let bestNet = materialNet(f1.fen, color);
+      const c2 = new Chess(f1.fen);
+      for (const r of c2.moves({ verbose: true }).filter(m => m.to === movedTo && m.captured)) {
+        const f2 = tryMove(f1.fen, r.from + r.to + (r.promotion || ''));
+        if (!f2) continue;
+        const st2 = gameStatus(f2.fen);
+        if (st2.over && !st2.winner) drawAfterCapture = true;
+        bestNet = Math.max(bestNet, materialNet(f2.fen, color));
+      }
+      loss = Math.max(loss, netBefore - bestNet);
+    }
+  } catch (e) { /* not a legal position — no offered sacrifice */ }
+  return { loss, drawAfterCapture };
+}
 // Classify one move from engine evals (centipawns, White's perspective).
 // Bands are Chess.com's published Classification V2 expected-points table,
 // as win% (expected points = win%/100): Excellent <2, Good <5, Inaccuracy
@@ -2063,17 +2139,35 @@ const Ana = {
       const secondLine = ev[i - 1].lines?.[1];
       const gapCp = secondLine ? s * (evalCp(ev[i - 1].lines[0]) - evalCp(secondLine)) : null;
       // Brilliant (!!): best/near-best + a sound piece sacrifice, kept rare
-      // on purpose. Sacrifice = net material (>= a minor piece) given up
-      // after the opponent's best reply one ply later, following the
-      // engine's PV — so an ordinary trade caught mid-recapture is not
-      // mistaken for one. Skip if already crushing, if the position after
-      // is bad, if it's a pawn, or if it's the only legal move.
-      let sacLoss = 0;
-      { const replyUci = ev[i].line?.pv?.[0]; let replyFen = nodes[i].fen;
-        if (replyUci) { const r = tryMove(nodes[i].fen, replyUci); if (r) replyFen = r.fen; }
-        sacLoss = materialNet(nodes[i - 1].fen, col) - materialNet(replyFen, col); }
+      // on purpose. Sacrifice = net material (>= 2, e.g. rook for a minor
+      // piece) STILL given up after the engine PV's captures/recaptures
+      // finish (quiescence) — an ordinary trade offer is level again by
+      // then, so it is not a sacrifice. Skip if already winning by >600cp
+      // (one-sided cap: losing positions are NOT excluded — see the draw
+      // path below), if the position after is bad, if it's a pawn, or if
+      // it's the only legal move.
+      const pvAfter = ev[i].line?.pv || [];
+      const q = quiescentSac(nodes[i - 1].fen, nodes[i].fen, pvAfter, col, node.uci.slice(2, 4));
+      const sacLoss = q.sacLoss;
       const movedPiece = pieceAtFen(nodes[i - 1].fen, node.uci.slice(0, 2));
-      const isBrilliant = (node.uci === ev[i - 1].best || cpLoss <= 10) && sacLoss >= 2 && (PIECE_VAL[movedPiece] || 0) >= 3 && s * a >= -50 && Math.abs(s * b) <= 600 && legalCount > 1;
+      const offered = offeredSac(nodes[i - 1].fen, nodes[i].fen, node.uci.slice(2, 4), col);
+      const pvEndSt = gameStatus(pvEndFen(nodes[i].fen, pvAfter));
+      const pvEndDraw = pvEndSt.over && !pvEndSt.winner;
+      const isBrilliant = (node.uci === ev[i - 1].best || cpLoss <= 10) && sacLoss >= 2 && (PIECE_VAL[movedPiece] || 0) >= 3 && s * a >= -50 && s * b <= 600 && legalCount > 1;
+      // Draw sacrifice (!!): the other Brilliant. You are losing, you
+      // offer a piece, and taking it is an immediate draw (stalemate) —
+      // so the opponent declines it in the engine PV and the PV shows no
+      // material loss at all. It only counts when the move is the engine's
+      // best (or near it) AND the only good move (2nd-best >= 150cp
+      // worse): that is what stops every check in a perpetual from being
+      // Brilliant, and what lets the engine's blindness at the start of
+      // the perpetual (it cannot see the draw yet, so the first sacs are
+      // not labelled) stand — Chess.com behaves the same way.
+      const isDrawBrilliant = !isBrilliant && legalCount > 1 &&
+        (node.uci === ev[i - 1].best || cpLoss <= 30) &&
+        s * b <= -50 && wa >= 25 && offered.loss >= 3 && (offered.drawAfterCapture || pvEndDraw) &&
+        gapCp != null && gapCp >= 150;
+      const isBrilliantAll = isBrilliant || isDrawBrilliant;
       // Great (!): best/near-best and the only good move (2nd-best >=150cp
       // worse), or a move that flips the game (losing to equal, equal to
       // winning). Brilliant takes priority — a move is never both.
@@ -2081,7 +2175,7 @@ const Ana = {
       // in a position that is already lost (accuracy ~30) is the best move
       // there, but it is not a Great move.
       const isGreat = !isBrilliant && (node.uci === ev[i - 1].best || cpLoss <= 25) && ((gapCp != null && gapCp >= 150 && Math.abs(s * b) <= 600 && wa >= 40) || (wb < 50 && wa >= 60) || (wb < 40 && wa >= 50));
-      let { cls } = classify(b, a, col, node.uci, ev[i - 1].best, { legalCount, brilliant: isBrilliant, great: isGreat, mateBest });
+      let { cls } = classify(b, a, col, node.uci, ev[i - 1].best, { legalCount, brilliant: isBrilliantAll, great: isGreat, mateBest });
       if (book.has(node.id) && cpLoss <= 30 && !['inaccuracy', 'mistake', 'blunder'].includes(cls)) cls = 'book';
       // Miss: the opponent just erred and you didn't punish it — you had
       // a winning position (wb >= 60) and let it slip below 60 without
