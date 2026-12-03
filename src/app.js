@@ -522,6 +522,15 @@ function isCaptureMove(fen, uci) {
 // after 13.Rxd7 in the Opera Game, Bxe7+ wins the queen) and must not
 // be counted in the sacrifice — following every capture in the PV
 // measures the whole combination, not the sacrifice.
+// One more distinction: the mover winning back a piece worth MORE than
+// the one sacrificed is the PAYOFF of the sacrifice, not the exchange
+// settling. When the only defense against the attack is for the opponent
+// to give up bigger material on that square (e.g. Qxg7 after Bxg7, then
+// Rxg7), counting the recapture would erase a real sacrifice — the sac
+// worked, which is why the mover ends up ahead. So the loop stops
+// before a mover recapture of a more valuable piece. A trade recapture
+// (taking back at most what was offered) is still followed, so trade
+// offers stay level and are not Brilliant.
 // Returns { sacLoss, finalFen }: how much material the mover is down
 // after that exchange finishes. A trade offer is level again here; a
 // real sacrifice is still down a piece or more. The old code measured
@@ -529,11 +538,15 @@ function isCaptureMove(fen, uci) {
 // next move) looked like a sacrifice.
 function quiescentSac(fenBefore, fenAfter, pv, color, targetSq) {
   const netBefore = materialNet(fenBefore, color);
+  const sacVal = PIECE_VAL[pieceAtFen(fenAfter, targetSq)] || 0;
   let fen = fenAfter, plies = 0;
   for (const u of (pv || []).slice(0, 8)) {
     if (plies >= 6) break;
     if (u.slice(2, 4) !== targetSq) break; // exchange moved elsewhere — stop
     if (!isCaptureMove(fen, u)) break;
+    // mover recapturing a more valuable piece: the sacrifice's payoff,
+    // not the exchange settling — stop before it erases the sacrifice.
+    if (stm(fen) === color && (PIECE_VAL[pieceAtFen(fen, targetSq)] || 0) > sacVal) break;
     const m = tryMove(fen, u);
     if (!m) break;
     fen = m.fen; plies++;
@@ -833,13 +846,23 @@ function boardBlock(id, { evalbar = true } = {}) {
   <div class="navbar" id="${id}-nav"></div><div class="kbrow"><input type="text" id="${id}-kb" class="kbmove" placeholder="⌨ type a move, e.g. Nf3 — Enter" autocomplete="off" spellcheck="false"></div></div>`;
 }
 
+// ---------- ONE global game filter ----------
+// Time period + time control, shared by every view that shows your imported
+// Chess.com games (My Games, Home, explorer, Drill's left-prep). View-only:
+// all games stay imported; All time / All time controls = today's behavior.
+function filteredGames() {
+  const S = Store.S;
+  const cut = S.myPeriod === 'all' ? 0 : Date.now() - (+S.myPeriod) * 30.44 * 864e5;
+  return Store.data.games.filter(g => (S.myTc === 'all' || g.tc === S.myTc) && g.end >= cut);
+}
+
 // ---------- explorer over your own Chess.com games ----------
 const MyEx = {
   key: '', map: null, n: 0, building: null,
   fkey() { const S = Store.S; return [S.myTc, S.myPeriod, S.myColor, Store.gamesVer, Store.data.games.length].join('|'); },
   games() {
-    const S = Store.S; const cut = S.myPeriod === 'all' ? 0 : Date.now() - (+S.myPeriod) * 30.44 * 864e5;
-    return Store.data.games.filter(g => (S.myTc === 'all' || g.tc === S.myTc) && g.end >= cut && (S.myColor === 'both' || g.my === S.myColor));
+    const S = Store.S;
+    return filteredGames().filter(g => (S.myColor === 'both' || g.my === S.myColor));
   },
   async ensure(onProg) {
     const k = this.fkey(); if (k === this.key && this.map) return;
@@ -933,16 +956,15 @@ class ExplorerPanel {
     const head = `<h3>Opening explorer <span class="sp"></span>
       <select class="exdb small"><option value="lichess" ${S.explorerDb === 'lichess' ? 'selected' : ''}>Lichess players</option><option value="masters" ${S.explorerDb === 'masters' ? 'selected' : ''}>Masters</option><option value="mine" ${S.explorerDb === 'mine' ? 'selected' : ''}>My Chess.com games</option></select></h3>
       <div class="row small exmine" style="margin:-2px 0 8px;display:none">
-        <select class="small ex-tc"><option value="all">All time controls</option><option value="bullet">Bullet</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option><option value="daily">Daily</option></select>
-        <select class="small ex-per"><option value="1">Last month</option><option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option><option value="24">Last 2 years</option><option value="all">All time</option></select>
+        <span class="small muted">Time &amp; time control: sidebar filter ·</span>
         <select class="small ex-col"><option value="both">As White & Black</option><option value="w">As White</option><option value="b">As Black</option></select>
       </div>`;
     if (!this.el.innerHTML) this.el.innerHTML = head + '<div class="exbody"></div>';
     else { const sel = $('.exdb', this.el); if (sel) sel.value = S.explorerDb; }
     $('.exdb', this.el).onchange = e => { S.explorerDb = e.target.value; Store.save(); this.show(this.fen, this.inRep, this.info); };
     const mineRow = $('.exmine', this.el); mineRow.style.display = S.explorerDb === 'mine' ? '' : 'none';
-    $('.ex-tc', this.el).value = S.myTc; $('.ex-per', this.el).value = S.myPeriod; $('.ex-col', this.el).value = S.myColor;
-    for (const [cls, k] of [['.ex-tc', 'myTc'], ['.ex-per', 'myPeriod'], ['.ex-col', 'myColor']]) $(cls, this.el).onchange = e => { S[k] = e.target.value; Store.save(); this.show(this.fen, this.inRep, this.info); };
+    $('.ex-col', this.el).value = S.myColor;
+    $('.ex-col', this.el).onchange = e => { S.myColor = e.target.value; Store.save(); this.show(this.fen, this.inRep, this.info); };
     const body = $('.exbody', this.el);
     if (S.explorerDb === 'mine') {
       if (!Store.data.games.length) { body.innerHTML = `<div class="small muted">No Chess.com games loaded yet. <a href="#" class="go-games">Load them in My Games</a> (choose "All time" to get your whole history).</div>`; $('.go-games', body).onclick = e => { e.preventDefault(); switchView('games'); }; return; }
@@ -1380,9 +1402,11 @@ const Drill = {
   // positions where you left your file in a Chess.com game you then lost
   gameDevs() {
     const sig = repSig();
-    if (this._gd && this._gd.sig === sig && this._gd.n === Store.data.games.length) return this._gd.map;
+    const fk = Store.S.myTc + '|' + Store.S.myPeriod;
+    const fg = filteredGames();
+    if (this._gd && this._gd.sig === sig && this._gd.fk === fk && this._gd.n === fg.length) return this._gd.map;
     const map = new Map();
-    for (const g of Store.data.games) {
+    for (const g of fg) {
       if (g.res !== 'L') continue;
       const p = Games.prepOf(g); if (p.status !== 'dev' || !p.hits) continue;
       for (const h of p.hits) {
@@ -1393,7 +1417,7 @@ const Drill = {
         map.set(key, d);
       }
     }
-    this._gd = { sig, n: Store.data.games.length, map }; return map;
+    this._gd = { sig, fk, n: fg.length, map }; return map;
   },
   startGames() { this.sel = 'games'; this.stop(); this.f = null; switchView('drill'); this.start(); },
   startNotebook() { this.sel = 'notebook'; this.stop(); this.f = null; switchView('drill'); this.start(); },
@@ -2481,13 +2505,12 @@ const Games = {
       <div class="card" id="gm-weak"><h3>📉 Weak spots — lines that cost you the most points <span class="sp"></span><button class="small primary" id="gm-gdrill">🎯 Drill where I left my prep</button></h3><div id="gm-weakt" class="small muted">No games loaded.</div></div>
       <div class="card"><h3>Your openings <span class="sp"></span><span class="small muted">click a row to filter</span></h3><div id="gm-stats" class="small muted">No games loaded.</div></div>
       <div class="card"><h3>⭐ Saved games <span class="sp"></span><span class="small muted">tap ★ on any game below to save it here</span></h3><div id="gm-saved" class="small muted">No saved games yet.</div></div>
-      <div class="card"><h3>Games <span class="sp"></span><input type="text" id="gm-q" placeholder="Search opponent…" style="width:170px"><select id="gm-tc" class="small"><option value="">All time controls</option><option>bullet</option><option>blitz</option><option>rapid</option><option>daily</option></select><button class="small" id="gm-clr" style="display:none">Clear filter</button></h3><div id="gm-qres" class="small muted" style="margin-bottom:4px"></div><div id="gm-list"></div></div>
+      <div class="card"><h3>Games <span class="sp"></span><span class="small muted">time &amp; time control — sidebar filter</span><input type="text" id="gm-q" placeholder="Search opponent…" style="width:170px"><button class="small" id="gm-clr" style="display:none">Clear filter</button></h3><div id="gm-qres" class="small muted" style="margin-bottom:4px"></div><div id="gm-list"></div></div>
     </div>`;
     $('#gm-user').value = Store.S.chesscomUser; $('#gm-months').value = Store.S.months;
     $('#gm-fetch').onclick = () => this.fetch();
     $('#gm-gdrill').onclick = () => Drill.startGames();
     $('#gm-paste').onclick = () => this.paste();
-    $('#gm-tc').onchange = () => this.render();
     $('#gm-q').oninput = () => this.render();
     $('#gm-clr').onclick = () => { this.filter = null; this.render(); };
     this.render();
@@ -2568,9 +2591,8 @@ const Games = {
     Store.save(); this.render();
   },
   render() {
-    const tc = $('#gm-tc').value;
     const q = ($('#gm-q')?.value || '').trim().toLowerCase();
-    let games = Store.data.games.filter(g => !tc || g.tc === tc);
+    let games = filteredGames();
     if (q) games = games.filter(g => (this.oppName(g) || '').toLowerCase().includes(q));
     const qr = $('#gm-qres');
     if (qr) {
@@ -2861,7 +2883,7 @@ function fileSig(f) {
   return h.toString(36) + '.' + s.length.toString(36);
 }
 // fingerprints of earlier published versions of each featured file (so copies people never edited can be updated)
-const FEAT_PREV = {"0":["1w5asvm.uj","xbiknx.wr"],"1":["1vr5h44.xy"],"2":["lois9q.tv"],"3":["latlv6.cc","16surfb.cc"],"4":["156zxu2.10u","1jtdw75.1q6"],"5":["z763fa.ov"],"6":["17cjins.px"],"7":["iihacx.bv"],"8":["gy15b7.fb"],"9":["zl2dov.9y"],"10":["1vznx87.et","1jlnlj6.f1","1by9ht0.il"],"11":["hcik9c.fr"],"12":["om4wgx.d1"],"13":["wvsv3j.u9"],"14":["1o5ducc.1ml"],"15":["wcds7z.dn"],"16":["1k5mmc7.1ta"]};
+const FEAT_PREV = {"0":["1w5asvm.uj","xbiknx.wr","1pu5k1l.295"],"1":["1vr5h44.xy","c3m7rd.1l9"],"2":["lois9q.tv","xlp0gn.1ki"],"3":["latlv6.cc","16surfb.cc","1wsvvhd.uj"],"4":["156zxu2.10u","1jtdw75.1q6","ohhyvw.2ho"],"5":["z763fa.ov","1lxdsea.1c4"],"6":["17cjins.px","4wyoxi.1nc"],"7":["iihacx.bv","871tz8.vd"],"8":["gy15b7.fb","1mmoxlu.112"],"9":["zl2dov.9y","1d0vf54.11l"],"10":["1vznx87.et","1jlnlj6.f1","1by9ht0.il","1tyyso4.10f"],"11":["hcik9c.fr","1265tdc.109"],"12":["om4wgx.d1","12hphf7.155"],"13":["wvsv3j.u9","10laqnm.1wi"],"14":["1o5ducc.1ml","1jri4k1.28e"],"15":["wcds7z.dn","ry19h9.rz"],"16":["1k5mmc7.1ta","yni4i8.2l2"]};
 // keep featured files up to date for people who already have them: replace unedited copies (drill progress kept), add newly published files
 function syncFeatured() {
   const D = Store.data; let upd = 0, add = 0;
@@ -3377,7 +3399,7 @@ function progressChart(fileId, days) {
     pts.push(m ? l / m * 100 : null); bars.push(e ? { ok: e.ok, bad: e.bad } : { ok: 0, bad: 0 });
   }
   if (!pts.some(v => v != null) && !bars.some(b => b.ok + b.bad)) return '<div class="small muted">Drill a few lines and your progress will show up here.</div>';
-  const W = 640, H = 150, pad = 26, bw = (W - pad) / days; const maxA = Math.max(5, ...bars.map(b => b.ok + b.bad));
+  const W = 640, H = 60, pad = 26, bw = (W - pad) / days; const maxA = Math.max(5, ...bars.map(b => b.ok + b.bad));
   let svg = `<svg viewBox="0 0 ${W} ${H + 18}" style="width:100%;height:auto;display:block">`;
   for (const g of [0, 25, 50, 75, 100]) { const y = H - g / 100 * (H - 10); svg += `<line x1="${pad}" x2="${W}" y1="${y}" y2="${y}" stroke="#2c323e"/><text x="0" y="${y + 4}" font-size="10" fill="#9aa3b5">${g}%</text>`; }
   bars.forEach((b, i) => { const x = pad + i * bw + bw * .15, w = bw * .7; const hOk = b.ok / maxA * (H - 10) * .45, hBad = b.bad / maxA * (H - 10) * .45; svg += `<rect x="${x}" y="${H - hOk}" width="${w}" height="${hOk}" fill="#5cc98a" opacity=".35"><title>${dates[i]}: ${b.ok} right, ${b.bad} wrong</title></rect><rect x="${x}" y="${H - hOk - hBad}" width="${w}" height="${hBad}" fill="#ef5a5a" opacity=".35"><title>${dates[i]}: ${b.ok} right, ${b.bad} wrong</title></rect>`; });
@@ -3402,6 +3424,7 @@ const HOWTO = [
   ['⚔ Play vs AI', `Choose a start (a random line from a file, all your files, or the normal position), your color, a strength from ≈600 to full Stockfish, and an optional clock. While the position is in your files, the AI plays from your prep; when it runs out, Stockfish takes over. You get feedback on every move and a warning when you leave your prep. <b>Premove</b>: move while the AI is thinking (red squares; right-click cancels). Finish with 📊 Game Review.`],
   ['📊 Analyze &amp; Game Review', `Load any PGN or FEN, or open a game from My Games / Play. <b>Game Review</b> rates every move (Brilliant, Great, Book, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder), shows each player's accuracy and an eval graph (click it to jump), and puts the rating badge on the moved piece. The coach card explains each move and can show the better line. <b>🎯 Practice my mistakes</b> turns your errors into puzzles. <b>Compare with my repertoire</b> shows where the game left your files.<br>If the game is one of your ⭐ saved games, the review is <b>saved with it</b>: reopening the game shows the summary, move badges, coach card and eval graph instantly (labelled with the date and depth), with a ↻ <b>Re-run</b> button. If the game changes, the saved review is ignored and you review it fresh.`],
   ['♟ My Games (Chess.com)', `Enter your username and fetch games (up to all time). You'll see your score per opening, a <b>Weak spots</b> report (lines you score 45% or less in, with 🤖 Build file buttons), and for every game where it left your prep. New games sync automatically when the app opens. In the explorer, choose <b>My Chess.com games</b> to see what you and your opponents play, filtered by time control and period.`],
+  ['🎛 Game filter', `One filter controls every game view in the app — <b>My Games</b>, <b>Home</b> (rating trend and Recent games), the <b>explorer</b> and <b>Drill's</b> "where I left my prep". Pick a time period and a time control in the sidebar (under the tabs on a phone). All your games stay imported — the filter only chooses which ones are shown; All time / All time controls shows everything again.`],
   ['📚 Library &amp; sharing', `Featured files come with the site; starter files cover popular openings. Import any public <b>Lichess study</b> by link, browse a Lichess user's studies, or <b>publish</b> your file to a study you created (token with Study permission needed). Copy/Download PGN to share a file directly.<br>Each file card in the Library shows its <b>progress bar</b> once you've added it — green is learned, yellow in progress, red wrong, gray not done.`],
   ['💾 Backups &amp; other devices', `Everything is stored in this browser only. <b>⚙ Settings → Download backup</b> saves your files, progress, notebook and streak. To use another device or browser, open the site there and <b>Restore</b> the backup (or drag the file onto the page). Back up regularly — clearing browser data deletes your progress.`],
   ['⚙ Settings &amp; shortcuts', `Lichess token, explorer ratings/speeds, Chess.com username, board theme, piece style, sounds (🔊 in the top bar), engine depths, notes box. Keys: ← → step through moves, ↑/↓ start/end, <b>f</b> flips the board. Type moves in the box under any board. <b>Arrows:</b> right-click and drag on any board to draw an arrow (Shift = red, Alt/Option = blue); right-click a square to highlight it; draw the same arrow again to remove it. Arrows clear when you move.`],
@@ -3422,7 +3445,7 @@ function miniBoardHtml(fen, color = 'w') {
 // one trap per day, picked by date from the traps in your files (featured files as fallback)
 function trapOfDay() {
   const out = [];
-  const collect = (tree, fileName) => { for (const n of Object.values(tree.nodes)) if (n.auto?.trap) out.push({ fen: n.fen, text: n.auto.trap, fileName }); };
+  const collect = (tree, fileName) => { for (const n of Object.values(tree.nodes)) if (n.auto?.trap) out.push({ fen: n.fen, text: n.auto.trap, san: n.san, fileName }); };
   for (const f of Store.data.files) collect(f.tree, f.name);
   if (!out.length) for (const F0 of FEATURED) { const t = featuredTree(F0); collect(t.tree, F0.name); }
   if (!out.length) return null;
@@ -3438,14 +3461,34 @@ const Home = {
     const v = $('#v-home'); const F = Store.data.files; const st = streakInfo();
     const stats = F.map(f => ({ f, s: drillStats(f) }));
     const dueAll = stats.reduce((a, x) => a + x.s.reviewDue, 0), newAll = stats.reduce((a, x) => a + (x.s.due - x.s.reviewDue), 0);
-    const G = Store.data.games; const recent = G.slice(0, 12);
+    const G = filteredGames(); const recent = G.slice(0, 12);
     const rated = G.filter(g => g.end).slice(0, 60).reverse().map(g => +(g.my === 'w' ? g.wr : g.br)).filter(x => x > 0);
+    const lastRating = rated.length ? rated[rated.length - 1] : null;
     const spark = rated.length > 2 ? (() => { const mn = Math.min(...rated), mx = Math.max(...rated), W = 260, H = 50; const pts = rated.map((r, i) => `${(i / (rated.length - 1) * W).toFixed(1)},${(H - (r - mn) / Math.max(1, mx - mn) * (H - 6) - 3).toFixed(1)}`).join(' '); return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:56px"><polyline points="${pts}" fill="none" stroke="#6aa9ff" stroke-width="2"/></svg><div class="small muted">Rating over your last ${rated.length} games: ${rated[0]} → <b style="color:var(--text)">${rated[rated.length - 1]}</b></div>`; })() : '<div class="small muted">Load your Chess.com games to see your rating trend.</div>';
     const lb = Store.S.lastBackup || 0; const needBk = F.length && Date.now() - lb > 7 * DAY;
     const last = Store.S.lastDrill && F.some(f => f.id === Store.S.lastDrill.fileId) ? Store.S.lastDrill : null;
     const nbAll = Notebook.list().filter(x => !x.mastered).sort((a, b) => (b.added || 0) - (a.added || 0));
     const nbDue = Notebook.due().length;
     const trap = trapOfDay();
+    // slim hero greeting (time of day) — no big board photo
+    const hr = new Date().getHours();
+    const greet = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+    // stat strip — real values only: streak, moves due, latest Chess.com rating
+    const prog = Store.data.progress || {};
+    const days7 = []; for (let i = 6; i >= 0; i--) { const d = todayStr(new Date(Date.now() - i * DAY)); days7.push(prog[d]?.ok || 0); }
+    const maxOk = Math.max(1, ...days7);
+    const streakBars = days7.map(n => `<i style="height:${Math.max(8, Math.round(n / maxOk * 100))}%"></i>`).join('');
+    // Trap of the day lives in the stat strip now (Streak | Rating | Trap).
+    // The answer is hidden: the card shows the position + the mistake move
+    // only, and the punishment is revealed by the Reveal button.
+    const trapPrompt = trap ? (trap.san ? `Your opponent just played <b>${esc(trap.san)}</b> — can you find the punishment?` : `Can you find the trap in this position?`) : '';
+    const trapStat = trap ? `<div class="card"><h3>⚠ Trap of the day <span class="sp"></span><span class="small muted">${esc(trap.fileName)}</span></h3>
+      <div class="row" style="align-items:flex-start;gap:12px">${miniBoardHtml(trap.fen, stm(trap.fen))}<div style="flex:1;min-width:0"><div class="small" id="hm-trap-txt">${trapPrompt}</div><div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><button class="small primary" id="hm-trap">Try it in Analyze</button><button class="small" id="hm-trap-reveal">Reveal answer</button></div></div></div></div>` : '';
+    const statStrip = `<div class="stat-strip${trap ? '' : ' two'}">
+      <div class="card stat-card"><h3>🔥 Streak</h3><div class="num">${st.count ? st.count : '—'}</div><div class="lbl">${st.count ? `day streak${st.best ? ' · best ' + st.best : ''}` : 'no streak yet — drill today to start one'}</div><div class="stat-mini">${streakBars}</div><div class="small muted">Drills done, last 7 days</div></div>
+      <div class="card stat-card"><h3>⭐ Rating</h3><div class="num">${lastRating ? lastRating.toLocaleString() : '—'}</div><div class="lbl">${lastRating ? 'latest Chess.com rating' : 'no games loaded yet'}</div><div class="spark">${spark}</div></div>
+      ${trapStat}
+    </div>`;
     const nbCard = nbAll.length ? `<div class="card"><h3>📓 Mistake notebook <span class="sp"></span><button class="small primary" id="hm-nball">Practice${nbDue ? ` (${nbDue} due)` : ''}</button></h3>
       <div class="nb-grid">${nbAll.slice(0, 4).map(e => {
         const ans = Drill.nbAnswer(e); const num = fullmove(e.fen) + (e.color === 'w' ? '.' : '…');
@@ -3454,28 +3497,40 @@ const Home = {
       }).join('')}</div>
       ${nbAll.length > 4 ? `<div class="small muted" style="margin-top:8px">+ ${nbAll.length - 4} more in the notebook</div>` : ''}</div>`
       : `<div class="card"><h3>📓 Mistake notebook</h3><div class="small">No mistakes saved yet. Run a <b>📊 Game Review</b> on one of your games — your errors land here automatically, ready to practice.</div><div class="row" style="margin-top:8px"><button class="small primary" id="hm-nbfb">Review a game</button></div></div>`;
-    const trapCard = trap ? `<div class="card"><h3>⚠ Trap of the day <span class="sp"></span><span class="small muted">${esc(trap.fileName)}</span></h3>
-      <div class="row" style="align-items:flex-start;gap:12px">${miniBoardHtml(trap.fen, stm(trap.fen))}<div style="flex:1;min-width:200px"><div class="small">${esc(trap.text)}</div><div class="row" style="margin-top:8px"><button class="small primary" id="hm-trap">Try it in Analyze</button></div></div></div></div>` : '';
+    let pickup = '';
+    if (last) {
+      const lf = F.find(f => f.id === last.fileId);
+      const lst = drillStats(lf);
+      const pct = lst.moves ? Math.round(lst.learned / lst.moves * 100) : 0;
+      const startFen = lf.tree.nodes[fileStart(lf)]?.fen || START;
+      pickup = `<div class="card"><h3>▶ Pick up where you left off</h3>
+      <div class="pickup">${miniBoardHtml(startFen, lf.color)}<div class="pk-tx"><div class="nm">${esc(last.name)}</div>
+      <div class="seg" style="margin:8px 0 4px"><i class="g" style="width:${pct}%"></i><i class="y" style="width:0%"></i></div>
+      <div class="small muted">${pct}% learned · ${lst.due} due</div>
+      <div class="row" style="margin-top:10px"><button class="primary" id="hm-cont">▶ Continue</button></div></div></div></div>`;
+    }
+    const todayCard = `<div class="card"><h3>🎯 Today's training</h3>
+      <div class="small"><b>${dueAll}</b> move${dueAll === 1 ? '' : 's'} due for review · <b>${newAll}</b> not learned yet</div>
+      <div class="row" style="margin-top:12px"><button class="primary train-btn" id="hm-train" ${F.length ? '' : 'disabled'}>🎯 Train today's openings</button></div></div>`;
     v.innerHTML = `<div class="side" style="max-width:1150px;flex:1 1 100%">
       ${needBk ? `<div class="card" style="border-color:#4a5a7a"><div class="row"><div style="flex:1" class="small">💾 <b>${lb ? `Last backup ${Math.floor((Date.now() - lb) / DAY)} days ago.` : 'No backup yet.'}</b> Your files only live in this browser — a backup protects them and lets you use them on your other devices.</div><button class="small primary" id="hm-bk">Download backup</button></div></div>` : ''}
+      <div class="card slim-hero"><div class="greet"><h2>${greet}, Josh</h2><div class="sub">Your next game starts here.</div></div><button class="primary" id="hm-hero-train" ${F.length ? '' : 'disabled'}>▶ Continue training</button></div>
+      ${statStrip}
       ${nbCard}
       <div class="home-grid">
-        <div class="card"><h3>Today</h3>
-          <div class="big-num">${st.count ? '🔥 ' + st.count : '—'}</div><div class="small muted">${st.count ? `day streak${st.today ? ' · done today ✓' : ' · drill today to keep it'}` : 'no streak yet — drill today to start one'}${st.best ? ` · best ${st.best}` : ''}</div>
-          <div style="margin-top:10px" class="small"><b>${dueAll}</b> move${dueAll === 1 ? '' : 's'} due for review · <b>${newAll}</b> not learned yet</div>
-          ${last ? `<div class="small" style="margin-top:8px">↩ Continue where you left off: <b>${esc(last.name)}</b> <button class="small" id="hm-cont">Resume</button></div>` : ''}
-          <div class="row" style="margin-top:12px"><button class="primary train-btn" id="hm-train" ${F.length ? '' : 'disabled'}>🎯 Train today's openings</button></div></div>
-        <div class="card"><h3>Rating</h3>${spark}
-          <div class="row" style="margin-top:8px;gap:3px">${recent.map(g => `<span class="res ${g.res}" title="${esc(g.opening)} — ${g.my === 'w' ? g.black : g.white}">${g.res}</span>`).join('') || '<span class="small muted">No games yet</span>'}</div></div>
+        ${pickup}
+        ${todayCard}
       </div>
-      ${trapCard}
+      <div class="card"><h3>📈 Progress <span class="sp"></span><select class="small" id="hm-pf"><option value="">All files</option>${F.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select><select class="small" id="hm-pr"><option value="14">2 weeks</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></h3><div id="hm-prog"></div></div>
       <details class="card howto" ${Store.S.howtoOpen ? 'open' : ''}><summary><b>❓ How to use Opening Lab</b> <span class="muted small">— a guide to every feature (click to open)</span></summary>
         <input type="text" id="hm-hsearch" placeholder="Search the guide… e.g. drill, premove, backup" style="width:100%;margin:10px 0 4px">
         <div id="hm-howto">${HOWTO.map(([t, b]) => `<details class="hsec"><summary>${t}</summary><div class="small">${b}</div></details>`).join('')}</div>
       </details>
-      <div class="card"><h3>📈 Progress <span class="sp"></span><select class="small" id="hm-pf"><option value="">All files</option>${F.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select><select class="small" id="hm-pr"><option value="14">2 weeks</option><option value="30" selected>30 days</option><option value="90">90 days</option></select></h3><div id="hm-prog"></div></div>
+      <div class="card"><h3>Recent games</h3>
+        <div class="row" style="margin-top:8px;gap:3px">${recent.map(g => `<span class="res ${g.res}" title="${esc(g.opening)} — ${g.my === 'w' ? g.black : g.white}">${g.res}</span>`).join('') || '<span class="small muted">No games yet</span>'}</div></div>
     </div>`;
     $('#hm-train').onclick = () => Drill.startDaily();
+    const heroBtn = $('#hm-hero-train'); if (heroBtn) heroBtn.onclick = () => Drill.startDaily();
     $('#v-home details.howto').ontoggle = e => { Store.S.howtoOpen = e.target.open; Store.save(); };
     $('#hm-hsearch').oninput = e => { const q = e.target.value.trim().toLowerCase(); $$('#hm-howto .hsec').forEach(d => { const hit = !q || d.textContent.toLowerCase().includes(q); d.style.display = hit ? '' : 'none'; d.open = !!q && hit; }); };
     if ($('#hm-bk')) $('#hm-bk').onclick = () => saveBackup();
@@ -3486,6 +3541,7 @@ const Home = {
     $$('[data-nb]', v).forEach(b => b.onclick = () => Drill.startNotebookEntry(b.dataset.nb));
     if ($('#hm-cont')) $('#hm-cont').onclick = () => { Drill.selectFile(last.fileId); switchView('drill'); Drill.start(); };
     if ($('#hm-trap')) $('#hm-trap').onclick = () => { Ana.loadMoves(trap.fen, [], null, stm(trap.fen)); switchView('ana'); };
+    if ($('#hm-trap-reveal')) $('#hm-trap-reveal').onclick = () => { const t = $('#hm-trap-txt'); if (t && trap) t.innerHTML = esc(trap.text); const r = $('#hm-trap-reveal'); if (r) r.remove(); };
   },
   onHide() { },
 };
@@ -3747,6 +3803,18 @@ $('#btn-sound').onclick = () => { Store.S.sound = Store.S.sound === false; Store
 $('#modal').addEventListener('pointerdown', e => { if (e.target.id === 'modal') $('#modal').classList.remove('on'); });
 
 Store.load();
+// ONE global game filter (sidebar): time period + time control for the whole app.
+// Every view that shows your imported games reads filteredGames(); changing
+// the filter just re-renders the view you're on.
+function applyGameFilter() { Drill._gd = null; switchView(Cur); }
+{
+  const gfTc = $('#gf-tc'), gfPer = $('#gf-per');
+  if (gfTc && gfPer) {
+    gfTc.value = Store.S.myTc; gfPer.value = Store.S.myPeriod;
+    const onGf = () => { Store.S.myTc = gfTc.value; Store.S.myPeriod = gfPer.value; Store.save(); applyGameFilter(); };
+    gfTc.onchange = onGf; gfPer.onchange = onGf;
+  }
+}
 lichessCallback();
 if (!Store.data.seeded) {
   if (!Store.data.files.length) FEATURED.forEach((F0, i) => Library.addFeatured(i, false));

@@ -225,7 +225,7 @@ body.pcs-large .pc{font-size:calc(var(--bs) / 8 * .92)}
 details summary{cursor:pointer;color:var(--muted)}
 .spin{display:inline-block;width:12px;height:12px;border:2px solid #556;border-top-color:var(--accent);border-radius:50%;animation:sp 0.8s linear infinite;vertical-align:-2px}
 @keyframes sp{to{transform:rotate(360deg)}}
-@media (max-width:900px){ :root{--bs:min(600px, calc(100vw - 56px))} main{padding:10px} .boardcol{position:static} }
+@media (max-width:900px){ :root{--bs:min(600px, calc(100vw - 56px))} main{padding:10px} .boardcol{position:static} header{flex-wrap:wrap} .game-filter{flex-direction:row;align-items:center;width:100%;order:4;gap:8px;padding:8px 0 0} .game-filter label{flex:0 0 auto} .game-filter select{flex:1;width:auto;min-width:0} }
 /* phones & small tablets */
 @media (max-width:700px){
   :root{--bs:calc(100vw - 42px)}
@@ -277,7 +277,44 @@ details summary{cursor:pointer;color:var(--muted)}
 .wk-btns{margin-top:auto;padding-top:4px;display:flex;gap:4px;flex-wrap:wrap}
 .cmp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cmp-grid .dr-opt{cursor:default;min-height:0;gap:3px}.cmp-grid .dr-t{white-space:normal}
 .an-open{margin:0 0 8px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);font-size:13px}
-/* dashboard: mini boards + mistake notebook */
+.hdr-foot{display:contents}
+.side-user{display:none}
+.game-filter{display:flex;flex-direction:column;gap:6px;padding:0 4px}
+.game-filter label{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);font-weight:700}
+.game-filter select{width:100%;padding:6px 8px;font-size:13px}
+@media (max-width:900px){ .hdr-btns{display:contents} }
+/* desktop sidebar layout (site-wide left nav) */
+@media (min-width:901px){
+  header{position:fixed;left:0;top:0;bottom:0;width:224px;flex-direction:column;align-items:stretch;gap:4px;padding:16px 12px;border-bottom:none;border-right:1px solid var(--line);box-shadow:2px 0 14px rgba(0,0,0,.28)}
+  header .logo{margin-bottom:12px;padding:0 4px}
+  header nav{flex-direction:column;gap:2px}
+  header nav button{display:flex;align-items:center;gap:10px;text-align:left;width:100%;padding:9px 12px;font-size:14px}
+  header .sp{flex:1}
+  .hdr-foot{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:12px}
+  .side-user{display:flex;align-items:center;gap:10px;padding:0 4px}
+  .side-user .avatar{width:34px;height:34px;border-radius:50%;background:#2b3547;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex:0 0 auto}
+  .side-user .nm{font-weight:600}
+  .hdr-btns{display:flex;gap:8px}
+  .hdr-btns button{flex:1;white-space:nowrap}
+  main{margin-left:224px;flex:1;min-width:0}
+}
+/* home dashboard: slim hero + stat strip */
+.slim-hero{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.slim-hero .greet{flex:1;min-width:220px}
+.slim-hero h2{margin:0;font-size:24px;letter-spacing:-.3px}
+.slim-hero .sub{color:var(--muted);margin-top:2px}
+.stat-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.stat-strip.two{grid-template-columns:repeat(2,1fr)}
+.stat-card .num{font-size:30px;font-weight:800;letter-spacing:-.5px;line-height:1.1}
+.stat-card .lbl{color:var(--muted);font-size:12.5px;margin-top:2px}
+.stat-mini{display:flex;align-items:flex-end;gap:3px;height:34px;margin-top:10px}
+.stat-mini i{flex:1;background:#2f6fd0;border-radius:2px 2px 0 0;min-height:2px}
+.stat-mini i.g{background:#5cc98a}
+.stat-card .spark{margin-top:8px}
+.pickup{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.pickup .pk-tx{flex:1;min-width:200px}
+.pickup .pk-tx .nm{font-size:16px;font-weight:700}
+@media (max-width:700px){ .stat-strip,.stat-strip.two{grid-template-columns:1fr} }
 .board.minib{flex:0 0 auto;box-shadow:0 2px 8px rgba(0,0,0,.4);pointer-events:none}
 .nb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
 .nb-item{display:flex;gap:10px;align-items:flex-start;padding:8px;border:1px solid var(--line);border-radius:10px;cursor:pointer;background:var(--panel2)}
@@ -290,18 +327,42 @@ details summary{cursor:pointer;color:var(--muted)}
 <header>
   <div class="logo">♞ Opening<span>Lab</span></div>
   <nav id="tabs">
-    <button data-v="home" class="on">Home</button>
-    <button data-v="rep">Repertoire</button>
-    <button data-v="lib">Library</button>
-    <button data-v="drill">Drill</button>
-    <button data-v="play">Play vs AI</button>
-    <button data-v="ana">Analyze</button>
-    <button data-v="games">My Games</button>
-    <button data-v="scout">Scout</button>
+    <button data-v="home" class="on">🏠 Home</button>
+    <button data-v="rep">📖 Repertoire</button>
+    <button data-v="lib">🗄 Library</button>
+    <button data-v="drill">⚡ Drill</button>
+    <button data-v="play">▶ Play vs AI</button>
+    <button data-v="ana">📊 Analyze</button>
+    <button data-v="games">🏆 My Games</button>
+    <button data-v="scout">🔍 Scout</button>
   </nav>
   <div class="sp"></div>
-  <button id="btn-sound" title="Sound on/off">🔊</button>
-  <button id="btn-settings" title="Settings, Lichess token, backup">⚙ Settings</button>
+  <div class="hdr-foot">
+    <div class="game-filter">
+      <label>🎛 My games</label>
+      <select id="gf-tc" title="Time control — applies to My Games, Home, the explorer and drills">
+        <option value="all">All time controls</option>
+        <option value="bullet">Bullet</option>
+        <option value="blitz">Blitz</option>
+        <option value="rapid">Rapid</option>
+        <option value="daily">Daily</option>
+        <option value="classical">Classical</option>
+      </select>
+      <select id="gf-per" title="Time period — applies to My Games, Home, the explorer and drills">
+        <option value="all">All time</option>
+        <option value="1">Last month</option>
+        <option value="3">Last 3 months</option>
+        <option value="6">Last 6 months</option>
+        <option value="12">Last 12 months</option>
+        <option value="24">Last 2 years</option>
+      </select>
+    </div>
+    <div class="side-user"><span class="avatar">JY</span><span class="nm">Josh</span></div>
+    <div class="hdr-btns">
+      <button id="btn-sound" title="Sound on/off">🔊</button>
+      <button id="btn-settings" title="Settings, Lichess token, backup">⚙ Settings</button>
+    </div>
+  </div>
 </header>
 <main>
   <section class="view on" id="v-home"></section>
