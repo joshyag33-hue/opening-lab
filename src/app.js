@@ -231,10 +231,14 @@ function renderTree(tree, curId, el, { onClick, ann = {}, pre = null, mastery = 
     const num = noNum ? '' : (s === 'w' ? n + '. ' : (force ? n + '… ' : ''));
     const a = ann[node.id];
     const sp = document.createElement('span');
-    sp.className = 'mv' + (node.id === curId ? ' cur' : '') + (a ? ' ' + a.cls : '') + (pre && pre.has(node.id) ? ' pre' : '');
+    // Chess.com style: only the classes worth flagging get an icon + coloured text, no filled box
+    const flag = a && MV_FLAG.has(a.cls);
+    sp.className = 'mv' + (node.id === curId ? ' cur' : '') + (flag ? ' ann-' + a.cls : '') + (pre && pre.has(node.id) ? ' pre' : '');
     if (mastery && moverColor(tree, node) === mastery) sp.classList.add({ green: 'ms-known', yellow: 'ms-learn', red: 'ms-weak', grey: 'ms-new' }[moveStatus(node)]);
     sp.dataset.id = node.id;
-    sp.textContent = num + node.san + (a?.sym || '');
+    sp.textContent = num;
+    if (flag) { const ic = document.createElement('span'); ic.className = 'mvic ' + a.cls; ic.textContent = CLS[a.cls].icon; ic.title = CLS[a.cls].label; sp.append(ic); }
+    sp.append(node.san);
     if (node.note) { const f = document.createElement('span'); f.className = 'noteflag'; f.textContent = '✎'; f.title = node.note; sp.append(f); }
     if (node.prio === 'must') { const f = document.createElement('span'); f.className = 'noteflag'; f.textContent = '⭐'; f.title = 'Must know from here'; sp.append(f); }
     if (node.prio === 'rare') { const f = document.createElement('span'); f.className = 'noteflag'; f.textContent = '◌'; f.title = 'Rare line'; sp.append(f); }
@@ -485,6 +489,13 @@ const CLS = {
   blunder: { sym: '??', label: 'Blunder', tag: '?? Blunder', icon: '??', color: '#fa412d' },
 };
 const clsColor = c => CLS[c]?.color || '#9aa3b5';
+// classes the move list flags (icon + coloured move); the rest show plain
+// Book: an established opening move = played in at least 60 games of the Lichess database (your
+// rating/speed filters) AND by at least 1.5% of players in that position, while it costs almost nothing
+// (<=30cp and <3% win chance). Was 25 games / 0.5%, which let rare sidelines count as book. Chess.com
+// is stricter still and drops real mainline moves, so this sits in between.
+const BOOK_MIN_GAMES = 60, BOOK_MIN_SHARE = 0.015;
+const MV_FLAG = new Set(['book', 'brilliant', 'great', 'miss', 'mistake', 'blunder']);
 const clsIcon = c => CLS[c]?.icon || '';
 // Piece values for sacrifice detection (pawn=1, knight/bishop=3, rook=5, queen=9).
 const PIECE_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
@@ -553,6 +564,56 @@ function quiescentSac(fenBefore, fenAfter, pv, color, targetSq) {
   }
   return { sacLoss: netBefore - materialNet(fen, color), finalFen: fen, plies };
 }
+// ---- Brilliant: static exchange on the board (does the opponent win material by taking?) ----
+// seeGain(fen, sq): what the side to move gains by starting a capture sequence on sq, always taking
+// with its least valuable piece and allowed to stop when continuing would lose (standard SEE, legal
+// moves only, so pins and checks are respected).
+function seeGain(fen, sq, depth = 0) {
+  if (depth > 8) return 0;
+  let c; try { c = new Chess(fen); } catch (e) { return 0; }
+  const caps = c.moves({ verbose: true }).filter(m => m.to === sq && m.captured);
+  if (!caps.length) return 0;
+  caps.sort((a, b) => (PIECE_VAL[a.piece] || 0) - (PIECE_VAL[b.piece] || 0));
+  const m = caps[0]; const val = m.captured === 'k' ? 0 : (PIECE_VAL[m.captured] || 0);
+  const nx = tryMove(fen, m.from + m.to + (m.promotion || '')); if (!nx) return 0;
+  return Math.max(0, val + (m.promotion ? PIECE_VAL[m.promotion] - 1 : 0) - seeGain(nx.fen, sq, depth + 1));
+}
+// hangLoss(fen, color): it is the OPPONENT of color to move — the most material the opponent can win
+// with one capture (+ the exchange that follows on that square), and which square.
+function hangLoss(fen, color) {
+  let c; try { c = new Chess(fen); } catch (e) { return { loss: 0 }; }
+  let best = { loss: 0, sq: null };
+  const seen = new Set();
+  for (const m of c.moves({ verbose: true })) {
+    if (!m.captured || seen.has(m.to)) continue;
+    // try every capturer on this square, the opponent picks the best one
+    for (const mm of c.moves({ verbose: true }).filter(x => x.to === m.to && x.captured)) {
+      const nx = tryMove(fen, mm.from + mm.to + (mm.promotion || '')); if (!nx) continue;
+      const g = (PIECE_VAL[mm.captured] || 0) - seeGain(nx.fen, m.to);
+      if (g > best.loss) best = { loss: g, sq: m.to };
+    }
+    seen.add(m.to);
+  }
+  return best;
+}
+// fen with the other side to move (a "pass") — to ask "what was already hanging before my move?"
+function passFen(fen) { const p = fen.split(' '); p[1] = p[1] === 'w' ? 'b' : 'w'; p[3] = '-'; return p.join(' '); }
+// sacrificeInfo: how much material the move offers. loss = what the opponent can win right after the
+// move (best capture + exchange), measured against the material before the move — so a trade comes out
+// level, Bxh7+ Kxh7 counts as a bishop-for-pawn, and a piece left hanging elsewhere (ignoring a threat,
+// indirect sacrifice) counts too. hang = what the opponent wins on that one square.
+function sacrificeInfo(fenBefore, fenAfter, uci, color) {
+  const before = materialNet(fenBefore, color), after = materialNet(fenAfter, color);
+  const h = hangLoss(fenAfter, color);
+  const loss = before - (after - h.loss);
+  // preHang: that same piece was ALREADY hanging before the move (the move ignores a threat rather than
+  // creating one) — still a sacrifice, but only when it is the engine's very best move.
+  let preHang = false;
+  if (h.sq && h.sq !== uci.slice(2, 4)) {
+    try { if (!new Chess(fenBefore).inCheck()) { const pre = hangLoss(passFen(fenBefore), color); preHang = pre.sq === h.sq && pre.loss >= h.loss; } } catch (e) { }
+  }
+  return { loss, hang: h.loss, sq: h.sq, preHang };
+}
 // Follow the full PV (any moves, max 8 plies) to its end position.
 function pvEndFen(fenAfter, pv) {
   let fen = fenAfter;
@@ -614,6 +675,96 @@ function classify(beforeCp, afterCp, color, played, best, opts = {}) {
   if (played === best || opts.mateBest) return { cls: 'best', drop };
   const cls = drop < 2 ? 'excellent' : drop < 5 ? 'good' : drop < 10 ? 'inaccuracy' : drop < 20 ? 'mistake' : 'blunder';
   return { cls, drop };
+}
+// Rate every move of a reviewed game (pure: nodes = path of tree nodes, ev = engine evals per ply,
+// book = Set of node ids that are book moves). Returns { info, ann }. Used by Game Review and the tests.
+function classifyGame(nodes, ev, book) {
+  const info = new Map(), ann = {};
+  let prevCls = null; const lastSac = {};
+  for (let i = 1; i < ev.length; i++) {
+    if (!ev[i] || !ev[i - 1]) break;
+    const node = nodes[i]; const col = stm(nodes[i - 1].fen); const s = col === 'w' ? 1 : -1;
+    const b = evalCp(ev[i - 1].line), a = evalCp(ev[i].line);
+    const wb = winPct(s * b), wa = winPct(s * a);
+    const cpLoss = s * (b - a); // centipawns this move gave away, from the mover's side
+    const legalCount = legalMoveCount(nodes[i - 1].fen);
+    // Mate at least as short as the engine's counts as Best even if it
+    // isn't the engine's exact top move (several mating moves can exist).
+    const afterMate = ev[i].line?.mate != null ? s * ev[i].line.mate : null;
+    const bestMate = ev[i - 1].line?.mate != null ? s * ev[i - 1].line.mate : null;
+    const mateBest = afterMate != null && afterMate > 0 && (bestMate == null || afterMate <= bestMate);
+    // Second-best line (MultiPV 2): how much worse is the next-best move?
+    const secondLine = ev[i - 1].lines?.[1];
+    const gapCp = secondLine ? s * (evalCp(ev[i - 1].lines[0]) - evalCp(secondLine)) : null;
+    // Draw-sacrifice inputs (the ...Rook-perpetual / stalemate path below, unchanged):
+    const pvAfter = ev[i].line?.pv || [];
+    const offered = offeredSac(nodes[i - 1].fen, nodes[i].fen, node.uci.slice(2, 4), col);
+    const pvEndSt = gameStatus(pvEndFen(nodes[i].fen, pvAfter));
+    const pvEndDraw = pvEndSt.over && !pvEndSt.winner;
+    // Brilliant v3 (tuned on 100 real Chess.com Brilliants — chessigma.com benchmark, 94/100 found):
+    // a SOUND PIECE SACRIFICE = after the move the opponent can win material by capturing (static
+    // exchange on that square, measured against the material before the move): net >= 2, or net >= 1
+    // when the piece taken is worth 2+ more than what takes it (e.g. 23.hxg6 leaving Be3 to ...fxe3).
+    // It does not matter whether the engine line takes it — many brilliancies are offers the opponent
+    // must decline. Trades come out level and never count. Plus: best or within 6% win chance of best,
+    // not bad afterwards (>= 45% win chance), and not already completely winning without it (2nd-best
+    // move < 97% win chance) unless the move leads to a forced mate. Not when it is the only legal move.
+    const sac = sacrificeInfo(nodes[i - 1].fen, node.fen, node.uci, col);
+    const w2nd = secondLine ? winPct(s * evalCp(secondLine)) : null;
+    // getting out of check while some OTHER piece stays en prise is a forced reply, not a sacrifice
+    let evasion = false; try { evasion = new Chess(nodes[i - 1].fen).inCheck() && sac.sq !== node.uci.slice(2, 4); } catch (e) { }
+    const isSac = legalCount > 1 && !evasion && (sac.loss >= 2 || (sac.loss >= 1 && sac.hang >= 2));
+    const sacPiece = isSac ? pieceAtFen(nodes[i - 1].fen, node.uci.slice(0, 2)) : null;
+    // Perpetual guard: right after a Brilliant checking sacrifice, another checking sacrifice by the same
+    // kind of piece (rook check after rook check...) is the same idea repeating — label it once. Also, in a dead-level position
+    // any repeat sacrifice by the same piece type right after the last one counts only once.
+    const level = Math.abs(a) <= 30; let chk = false; try { chk = new Chess(node.fen).inCheck(); } catch (e) { }
+    const prevS = lastSac[col];
+    const repeatSac = isSac && prevS && prevS.piece === sacPiece && prevS.ply === i - 2 && ((chk && prevS.chk) || (level && prevS.level));
+    const isBrilliant = isSac && !repeatSac &&
+      (node.uci === ev[i - 1].best || mateBest || wb - wa <= 6) && wa >= 45 &&
+      (w2nd == null || w2nd < 97 || (afterMate != null && afterMate > 0));
+    // Draw sacrifice (!!): the other Brilliant. You are losing, you
+    // offer a piece, and taking it is an immediate draw (stalemate) —
+    // so the opponent declines it in the engine PV and the PV shows no
+    // material loss at all. It only counts when the move is the engine's
+    // best (or near it) AND the only good move (2nd-best >= 150cp
+    // worse): that is what stops every check in a perpetual from being
+    // Brilliant, and what lets the engine's blindness at the start of
+    // the perpetual (it cannot see the draw yet, so the first sacs are
+    // not labelled) stand — Chess.com behaves the same way.
+    const isDrawBrilliant = !isBrilliant && legalCount > 1 &&
+      (node.uci === ev[i - 1].best || cpLoss <= 30) &&
+      s * b <= -50 && wa >= 25 && offered.loss >= 3 && (offered.drawAfterCapture || pvEndDraw) &&
+      gapCp != null && gapCp >= 150;
+    const isBrilliantAll = isBrilliant || isDrawBrilliant;
+    // remember a Brilliant sacrifice so the same idea repeated next move (perpetual) is not labelled again
+    const movedP = pieceAtFen(nodes[i - 1].fen, node.uci.slice(0, 2));
+    if (repeatSac || (prevS && prevS.ply === i - 2 && chk && prevS.chk && movedP === prevS.piece)) lastSac[col].ply = i; // same piece still checking — the same idea, keep suppressing it
+    else if (isBrilliantAll && isSac) lastSac[col] = { piece: sacPiece, ply: i, chk, level };
+    else if (lastSac[col] && lastSac[col].ply !== i - 2 && lastSac[col].ply !== i) delete lastSac[col];
+    // Great (!): best/near-best and the only good move (2nd-best >=150cp
+    // worse), or a move that flips the game (losing to equal, equal to
+    // winning). Brilliant takes priority — a move is never both.
+    // The only-good-move branch also needs wa >= 40: a forced recapture
+    // in a position that is already lost (accuracy ~30) is the best move
+    // there, but it is not a Great move.
+    const isGreat = !isBrilliant && (node.uci === ev[i - 1].best || cpLoss <= 25) && ((gapCp != null && gapCp >= 150 && Math.abs(s * b) <= 600 && wa >= 40) || (wb < 50 && wa >= 60) || (wb < 40 && wa >= 50));
+    let { cls } = classify(b, a, col, node.uci, ev[i - 1].best, { legalCount, brilliant: isBrilliantAll, great: isGreat, mateBest });
+    if (book.has(node.id) && cpLoss <= 30 && wb - wa < 3 && !['inaccuracy', 'mistake', 'blunder'].includes(cls)) cls = 'book';
+    // Miss: the opponent just erred and you didn't punish it — you had
+    // a winning position (wb >= 60) and let it slip below 60 without
+    // losing material for it (a material loss stays a Mistake/Blunder).
+    else if (['inaccuracy', 'mistake'].includes(cls) && ['mistake', 'blunder'].includes(prevCls) && wb >= 60 && wa < 60) cls = 'miss';
+    const acc = cls === 'book' ? 100 : Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * Math.max(0, wb - wa)) - 3.1669 + 1));
+    const bestSan = ev[i - 1].best ? tryMove(nodes[i - 1].fen, ev[i - 1].best)?.san : null;
+    info.set(node.id, { cls, col, acc, before: ev[i - 1].line, after: ev[i].line, best: ev[i - 1].best, bestSan, fenB: nodes[i - 1].fen, ply: i });
+    // Move list shows the icon for EVERY class now (was: bad moves only,
+    // and Miss showed '?' instead of '✗'). renderTree reads CLS via ann.
+    ann[node.id] = { cls, sym: CLS[cls]?.sym || '' };
+    prevCls = cls;
+  }
+  return { info, ann };
 }
 function setEvalBar(el, line, orientation = 'w') {
   if (!el) return;
@@ -734,15 +885,24 @@ class Board {
   }
   drawArrows() {
     const ctr = sq => { const i = this.sqIndex(sq); return [i % 8 + .5, Math.floor(i / 8) + .5]; };
-    let s = '<defs>'; const cols = { g: '#15a046', b: '#2f7de1', r: '#d33', y: '#e0a800' };
+    let s = '<defs>'; const cols = { g: '#15a046', b: '#2f7de1', r: '#d33', y: '#e0a800', o: '#f08c00' };
     for (const [k, v] of Object.entries(cols)) s += `<marker id="ah-${k}-${this.el.id}" markerWidth="4" markerHeight="4" refX="2.2" refY="2" orient="auto"><path d="M0,0 L4,2 L0,4 z" fill="${v}"/></marker>`;
     s += '</defs>';
     const same = (a, b) => a.from === b.from && a.to === b.to;
     const list = [...this.base, ...this.arrows.filter(a => !(a.color === 'g' && this.base.some(b => same(a, b)))), ...this.user, ...(this._dragArrow ? [this._dragArrow] : [])];
     for (const a of list) {
       const [x1, y1] = ctr(a.from), [x2, y2] = ctr(a.to); const k = a.color || 'g';
-      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy); if (!L) continue; const ex = x2 - dx / L * .35, ey = y2 - dy / L * .35;
-      s += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${cols[k]}" stroke-width="${a.w || .17}" stroke-linecap="round" opacity="${a.op || .8}" marker-end="url(#ah-${k}-${this.el.id})"/>`;
+      const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy); if (!L) continue;
+      const st = `stroke="${cols[k]}" stroke-width="${a.w || .17}" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="${a.op || .8}" marker-end="url(#ah-${k}-${this.el.id})"`;
+      if ((Math.abs(dx) === 1 && Math.abs(dy) === 2) || (Math.abs(dx) === 2 && Math.abs(dy) === 1)) {
+        // knight move: L-shaped arrow — two squares along the long side, then one across (like Chess.com)
+        const [cx, cy] = Math.abs(dy) === 2 ? [x1, y2] : [x2, y1];
+        const ldx = x2 - cx, ldy = y2 - cy, ll = Math.hypot(ldx, ldy);
+        s += `<path d="M${x1},${y1} L${cx},${cy} L${x2 - ldx / ll * .35},${y2 - ldy / ll * .35}" ${st}/>`;
+      } else {
+        const ex = x2 - dx / L * .35, ey = y2 - dy / L * .35;
+        s += `<line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" ${st}/>`;
+      }
     }
     this.svg.innerHTML = s;
   }
@@ -753,11 +913,12 @@ class Board {
   _rightDown(e) {
     // Chess.com-style: right-click drag draws an arrow, right-click a square highlights it.
     // (On a Mac trackpad, two-finger click / Ctrl-click also arrives as button 2.)
-    // Shift = red arrow, Alt/Option = blue arrow, otherwise green. Drawing the same arrow
+    // Your arrows are always red, so they never look like the engine's green or the repertoire's blue.
+    // Drawing the same arrow
     // again removes it. Arrows clear on the next move / board set (see set()).
     this.sel = null; this.dests = []; if (this.premove) { this.premove = null; this.onPremove && this.onPremove(null); } this.render();
     const from = this._sqAt(e.clientX, e.clientY); if (!from) return;
-    const color = e.shiftKey ? 'r' : (e.altKey ? 'b' : 'g');
+    const color = 'r'; // your own arrows are always red (engine = green, repertoire = blue)
     let to = from;
     const move = ev => { const sq = this._sqAt(ev.clientX, ev.clientY); if (sq && sq !== to) { to = sq; this._dragArrow = { from, to, color }; this.drawArrows(); } };
     const up = ev => {
@@ -1175,6 +1336,7 @@ const Rep = {
     this.board.setBase((tw ? f.tree.nodes[tw] : n).children.map((c, i) => { const k = f.tree.nodes[c]; return { from: k.uci.slice(0, 2), to: k.uci.slice(2, 4), color: i ? 'y' : 'b', op: i ? .6 : .85 }; }));
   },
   refresh() {
+    holdHeight();
     const f = this.file(); if (!f) return; const t = f.tree; if (!t.nodes[this.nodeId]) this.nodeId = 'root';
     const n = t.nodes[this.nodeId];
     this.refreshBoard(); this._treeOnly();
@@ -1338,7 +1500,7 @@ function markPracticed() {
   s.count = s.last === todayStr(new Date(Date.now() - DAY)) ? s.count + 1 : 1; s.last = t; s.best = Math.max(s.best || 0, s.count); Store.data.streak = s; Store.save();
 }
 const Drill = {
-  sel: null, mode: 'learn', order: 'seq', timer: 0, dailyCap: 36, line: null, f: null, pos: 0, failed: false, active: false, stats: { ok: 0, bad: 0, lines: 0 }, waiting: false,
+  sel: null, mode: 'test', order: 'seq', timer: 0, dailyCap: 36, line: null, f: null, pos: 0, failed: false, active: false, stats: { ok: 0, bad: 0, lines: 0 }, waiting: false,
   file() { return this.f || this.selFiles()[0] || null; },
   selFiles() {
     const F = Store.data.files; const s = this.sel || '';
@@ -1357,8 +1519,8 @@ const Drill = {
       <div class="card"><h3>Drill <span class="sp"></span><span id="dr-streak" class="small" style="text-transform:none;letter-spacing:0"></span></h3>
         <details id="dr-pick" open><summary><span class="small muted">Drilling:</span> <b id="dr-cur"></b><span class="dr-tog small muted"></span></summary><div id="dr-opts" class="dr-opts"></div></details>
         <div class="row" style="margin-top:8px">
-          <label class="small"><input type="radio" name="drm" value="learn" checked> Learn <span class="muted">(shows the move)</span></label>
-          <label class="small"><input type="radio" name="drm" value="test"> Test</label>
+          <label class="small"><input type="radio" name="drm" value="learn"> Learn <span class="muted">(shows the move)</span></label>
+          <label class="small"><input type="radio" name="drm" value="test" checked> Test</label>
           <label class="small"><input type="radio" name="drm" value="weak"> Weak spots only</label>
         </div>
         <div class="row" style="margin-top:6px"><span class="small muted">Order</span>
@@ -1740,6 +1902,18 @@ const Drill = {
     $('#dr-nbdel').onclick = ev => { ev.preventDefault(); Store.data.notebook = Notebook.list().filter(x => x.id !== e.id); Store.save(); this.nextNb(); };
     this.renderProg();
   },
+  // Trap of the day: one position, find the punishing move yourself (no arrow unless you ask for hints)
+  startTrap(t) {
+    const san = (/punish it with (\S+?) \(/.exec(t.text) || [])[1]; const m = san && tryMove(t.fen, san);
+    if (!m) { toast('Could not read this trap'); return; }
+    switchView('drill'); this.stop(); this.sel = null; this.renderPick?.();
+    const e = { id: '_trap', fen: t.fen, color: stm(t.fen), answers: [m.uci], answerSans: [m.san], tol: true, src: 'trap', from: t.fileName, trap: t };
+    this.nb = e; this.nbTries = 0; this.hl = 0; this.active = true; this.waiting = false; this.failed = false; this.line = null; this.view = null;
+    $('#dr-from').style.display = 'none'; $('#dr-note').innerHTML = ''; $('#dr-pick').open = false;
+    this.board.setOrientation(e.color); this.board.set(e.fen, null, false, true); this.board.setArrows([]); this.board.setMarks([]); this.ev?.(e.fen);
+    $('#dr-status').innerHTML = `⚠ Trap of the day — find the punishment for ${e.color === 'w' ? 'White' : 'Black'}`;
+    $('#dr-msg').innerHTML = `From <b>${esc(t.fileName)}</b>. Your opponent just played <b>${esc(t.san)}</b>. Make your move on the board — use Hint if you're stuck.`;
+  },
   nbAnswer(e) { const u = e.answers[0]; return { uci: u, san: (e.answerSans && e.answerSans[0]) || tryMove(e.fen, u)?.san || u }; },
   async nbMove(uci) {
     const e = this.nb; const m = tryMove(e.fen, uci); if (!m || this.waiting) return;
@@ -1754,6 +1928,13 @@ const Drill = {
     if (ok) {
       Sound.play('ok');
       trackProgress(null, this.nbTries === 0);
+      if (e.trap) {
+        $('#dr-status').innerHTML = `<span class="big-ok">✓ ${esc(m.san)} — trap sprung!</span>`;
+        $('#dr-msg').innerHTML = `${esc(e.trap.text)} <button class="small" id="dr-trap-file">Open ${esc(e.trap.fileName)}</button>`;
+        const f = Store.data.files.find(x => x.name === e.trap.fileName); const b = $('#dr-trap-file');
+        if (b) { if (f) b.onclick = () => { const hit = Object.values(f.tree.nodes).find(n => n.fen === e.fen); Rep.fileId = f.id; Rep.nodeId = hit ? hit.id : fileStart(f); switchView('rep'); Rep.renderAll(); }; else b.remove(); }
+        this.nb = null; this.active = false; markPracticed(); return;
+      }
       if (this.nbTries === 0) { e.box = (e.box || 0) + 1; e.due = Date.now() + BOX_INT[Math.min(6, e.box)] * DAY; if (e.box >= 4) e.mastered = true; this.stats.ok++; }
       else { e.box = 0; e.due = Date.now() + 10 * 60e3; }
       Store.saveSoon(); markPracticed();
@@ -2068,7 +2249,7 @@ const Ana = {
     v.innerHTML = boardBlock('ana') + `<div class="side">
       <div class="card"><h3>Analysis board <span class="sp"></span><button class="small" id="an-load">Load PGN / FEN</button><button class="small" id="an-clear">Clear</button></h3>
         <div id="an-head" class="small muted" style="margin-bottom:6px"></div>
-        <div id="an-open" class="an-open" style="display:none"></div><div id="an-prepbar" style="margin-bottom:8px"></div>
+        <div id="an-open" class="an-open"></div><div id="an-prepbar" style="margin-bottom:8px"></div>
         <div id="an-coach" style="display:none;margin-bottom:8px"></div>
         <div class="tree" id="an-tree"></div>
         <div class="row" style="margin-top:8px"><button class="small primary" id="an-review">📊 Game Review</button><button class="small" id="an-prep">📖 Compare with my repertoire</button>
@@ -2100,6 +2281,7 @@ const Ana = {
     this.refresh();
   },
   refresh() {
+    holdHeight();
     if (this.practice) { this.practice = null; }
     const t = this.tree; const n = t.nodes[this.nodeId];
     this.board.set(n.fen, n.uci ? { from: n.uci.slice(0, 2), to: n.uci.slice(2, 4) } : null);
@@ -2111,7 +2293,7 @@ const Ana = {
     { const H = this.headers || {}; const gname = this.openName || (H.ECOUrl ? openingName(H.ECOUrl, '') : '');
       const fl = filesAt(n.fen, this.side()); const anyFl = fl.length ? fl : filesAt(n.fen, null);
       $('#an-open').innerHTML = (gname ? `<span class="small muted">Opening</span> <b>${esc(gname)}</b>` : '') + (fl.length ? `${gname ? ' · ' : ''}<span class="small muted">In your files</span> <b>${esc(fl.join(', '))}</b>` : (anyFl.length ? `${gname ? ' · ' : ''}<span class="small muted">In your ${this.side() === 'w' ? 'Black' : 'White'} files</span> ${esc(anyFl.join(', '))}` : ''));
-      $('#an-open').style.display = $('#an-open').innerHTML ? '' : 'none'; }
+      $('#an-open').title = $('#an-open').textContent; if (!$('#an-open').innerHTML) $('#an-open').innerHTML = '<span class="small muted">Opening —</span>'; }
     if (this.engine && Cur === 'ana' && !this.practice) this.engine.show(n.fen);
     const myc = this.myColor;
     const rb = repMovesAt(n.fen, this.side());
@@ -2181,7 +2363,7 @@ const Ana = {
       if (repMovesAt(prevFen, null).moves.some(m => m.uci === n.uci)) { book.add(n.id); continue; }
       if (!Store.S.lichessToken) { inBook = false; break; }
       rep.innerHTML = `<div class="small muted"><span class="spin"></span> Checking opening book… move ${Math.ceil(i / 2)}</div>`;
-      try { const j = await explorerFetch(prevFen, 'lichess'); const tot = j.white + j.draws + j.black; const m = j.moves.find(x => x.san === n.san); const k = m ? m.white + m.draws + m.black : 0; if (k >= 25 && k / Math.max(1, tot) >= 0.005) book.add(n.id); else inBook = false; await sleep(200); } catch (e) { inBook = false; }
+      try { const j = await explorerFetch(prevFen, 'lichess'); const tot = j.white + j.draws + j.black; const m = j.moves.find(x => x.san === n.san); const k = m ? m.white + m.draws + m.black : 0; if (k >= BOOK_MIN_GAMES && k / Math.max(1, tot) >= BOOK_MIN_SHARE) book.add(n.id); else inBook = false; await sleep(200); } catch (e) { inBook = false; }
     }
     for (let i = 0; i < nodes.length && this.reviewing; i++) {
       rep.innerHTML = `<div class="small muted"><span class="spin"></span> Game Review… move ${Math.ceil(i / 2)} of ${Math.ceil((nodes.length - 1) / 2)}</div><div class="prog" style="margin-top:6px"><div style="width:${Math.round(i / nodes.length * 100)}%"></div></div>`;
@@ -2192,74 +2374,7 @@ const Ana = {
       else { const r = await ENG.eval.queue(nodes[i].fen, { depth, multipv: 3 }); ev[i] = { best: r.best, line: r.lines[0], lines: r.lines }; }
     }
     const stopped = !this.reviewing; this.reviewing = false; $('#an-review').textContent = '📊 Game Review';
-    const info = new Map(); this.ann = {};
-    let prevCls = null;
-    for (let i = 1; i < ev.length; i++) {
-      if (!ev[i] || !ev[i - 1]) break;
-      const node = nodes[i]; const col = stm(nodes[i - 1].fen); const s = col === 'w' ? 1 : -1;
-      const b = evalCp(ev[i - 1].line), a = evalCp(ev[i].line);
-      const wb = winPct(s * b), wa = winPct(s * a);
-      const cpLoss = s * (b - a); // centipawns this move gave away, from the mover's side
-      const legalCount = legalMoveCount(nodes[i - 1].fen);
-      // Mate at least as short as the engine's counts as Best even if it
-      // isn't the engine's exact top move (several mating moves can exist).
-      const afterMate = ev[i].line?.mate != null ? s * ev[i].line.mate : null;
-      const bestMate = ev[i - 1].line?.mate != null ? s * ev[i - 1].line.mate : null;
-      const mateBest = afterMate != null && afterMate > 0 && (bestMate == null || afterMate <= bestMate);
-      // Second-best line (MultiPV 2): how much worse is the next-best move?
-      const secondLine = ev[i - 1].lines?.[1];
-      const gapCp = secondLine ? s * (evalCp(ev[i - 1].lines[0]) - evalCp(secondLine)) : null;
-      // Brilliant (!!): best/near-best + a sound piece sacrifice, kept rare
-      // on purpose. Sacrifice = net material (>= 2, e.g. rook for a minor
-      // piece) STILL given up after the engine PV's captures/recaptures
-      // finish (quiescence) — an ordinary trade offer is level again by
-      // then, so it is not a sacrifice. Skip if already winning by >600cp
-      // (one-sided cap: losing positions are NOT excluded — see the draw
-      // path below), if the position after is bad, if it's a pawn, or if
-      // it's the only legal move.
-      const pvAfter = ev[i].line?.pv || [];
-      const q = quiescentSac(nodes[i - 1].fen, nodes[i].fen, pvAfter, col, node.uci.slice(2, 4));
-      const sacLoss = q.sacLoss;
-      const movedPiece = pieceAtFen(nodes[i - 1].fen, node.uci.slice(0, 2));
-      const offered = offeredSac(nodes[i - 1].fen, nodes[i].fen, node.uci.slice(2, 4), col);
-      const pvEndSt = gameStatus(pvEndFen(nodes[i].fen, pvAfter));
-      const pvEndDraw = pvEndSt.over && !pvEndSt.winner;
-      const isBrilliant = (node.uci === ev[i - 1].best || cpLoss <= 10) && sacLoss >= 2 && (PIECE_VAL[movedPiece] || 0) >= 3 && s * a >= -50 && s * b <= 600 && legalCount > 1;
-      // Draw sacrifice (!!): the other Brilliant. You are losing, you
-      // offer a piece, and taking it is an immediate draw (stalemate) —
-      // so the opponent declines it in the engine PV and the PV shows no
-      // material loss at all. It only counts when the move is the engine's
-      // best (or near it) AND the only good move (2nd-best >= 150cp
-      // worse): that is what stops every check in a perpetual from being
-      // Brilliant, and what lets the engine's blindness at the start of
-      // the perpetual (it cannot see the draw yet, so the first sacs are
-      // not labelled) stand — Chess.com behaves the same way.
-      const isDrawBrilliant = !isBrilliant && legalCount > 1 &&
-        (node.uci === ev[i - 1].best || cpLoss <= 30) &&
-        s * b <= -50 && wa >= 25 && offered.loss >= 3 && (offered.drawAfterCapture || pvEndDraw) &&
-        gapCp != null && gapCp >= 150;
-      const isBrilliantAll = isBrilliant || isDrawBrilliant;
-      // Great (!): best/near-best and the only good move (2nd-best >=150cp
-      // worse), or a move that flips the game (losing to equal, equal to
-      // winning). Brilliant takes priority — a move is never both.
-      // The only-good-move branch also needs wa >= 40: a forced recapture
-      // in a position that is already lost (accuracy ~30) is the best move
-      // there, but it is not a Great move.
-      const isGreat = !isBrilliant && (node.uci === ev[i - 1].best || cpLoss <= 25) && ((gapCp != null && gapCp >= 150 && Math.abs(s * b) <= 600 && wa >= 40) || (wb < 50 && wa >= 60) || (wb < 40 && wa >= 50));
-      let { cls } = classify(b, a, col, node.uci, ev[i - 1].best, { legalCount, brilliant: isBrilliantAll, great: isGreat, mateBest });
-      if (book.has(node.id) && cpLoss <= 30 && !['inaccuracy', 'mistake', 'blunder'].includes(cls)) cls = 'book';
-      // Miss: the opponent just erred and you didn't punish it — you had
-      // a winning position (wb >= 60) and let it slip below 60 without
-      // losing material for it (a material loss stays a Mistake/Blunder).
-      else if (['inaccuracy', 'mistake'].includes(cls) && ['mistake', 'blunder'].includes(prevCls) && wb >= 60 && wa < 60) cls = 'miss';
-      const acc = cls === 'book' ? 100 : Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * Math.max(0, wb - wa)) - 3.1669 + 1));
-      const bestSan = ev[i - 1].best ? tryMove(nodes[i - 1].fen, ev[i - 1].best)?.san : null;
-      info.set(node.id, { cls, col, acc, before: ev[i - 1].line, after: ev[i].line, best: ev[i - 1].best, bestSan, fenB: nodes[i - 1].fen, ply: i });
-      // Move list shows the icon for EVERY class now (was: bad moves only,
-      // and Miss showed '?' instead of '✗'). renderTree reads CLS via ann.
-      this.ann[node.id] = { cls, sym: CLS[cls]?.sym || '' };
-      prevCls = cls;
-    }
+    const { info, ann } = classifyGame(nodes, ev, book); this.ann = ann;
     const H = this.headers || {};
     this.rev = { nodes, ev, info, names: { w: H.White || 'White', b: H.Black || 'Black' }, depth };
     if (this.myColor) for (const [id, x] of info) if (x.col === this.myColor && ['mistake', 'blunder', 'miss'].includes(x.cls) && x.best) {
@@ -3483,7 +3598,7 @@ const Home = {
     // only, and the punishment is revealed by the Reveal button.
     const trapPrompt = trap ? (trap.san ? `Your opponent just played <b>${esc(trap.san)}</b> — can you find the punishment?` : `Can you find the trap in this position?`) : '';
     const trapStat = trap ? `<div class="card"><h3>⚠ Trap of the day <span class="sp"></span><span class="small muted">${esc(trap.fileName)}</span></h3>
-      <div class="row" style="align-items:flex-start;gap:12px">${miniBoardHtml(trap.fen, stm(trap.fen))}<div style="flex:1;min-width:0"><div class="small" id="hm-trap-txt">${trapPrompt}</div><div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><button class="small primary" id="hm-trap">Try it in Analyze</button><button class="small" id="hm-trap-reveal">Reveal answer</button></div></div></div></div>` : '';
+      <div class="row" style="align-items:flex-start;gap:12px">${miniBoardHtml(trap.fen, stm(trap.fen))}<div style="flex:1;min-width:0"><div class="small" id="hm-trap-txt">${trapPrompt}</div><div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><button class="small primary" id="hm-trap">Try it in Drill</button><button class="small" id="hm-trap-reveal">Reveal answer</button></div></div></div></div>` : '';
     const statStrip = `<div class="stat-strip${trap ? '' : ' two'}">
       <div class="card stat-card"><h3>🔥 Streak</h3><div class="num">${st.count ? st.count : '—'}</div><div class="lbl">${st.count ? `day streak${st.best ? ' · best ' + st.best : ''}` : 'no streak yet — drill today to start one'}</div><div class="stat-mini">${streakBars}</div><div class="small muted">Drills done, last 7 days</div></div>
       <div class="card stat-card"><h3>⭐ Rating</h3><div class="num">${lastRating ? lastRating.toLocaleString() : '—'}</div><div class="lbl">${lastRating ? 'latest Chess.com rating' : 'no games loaded yet'}</div><div class="spark">${spark}</div></div>
@@ -3540,7 +3655,7 @@ const Home = {
     if ($('#hm-nbfb')) $('#hm-nbfb').onclick = () => switchView('games');
     $$('[data-nb]', v).forEach(b => b.onclick = () => Drill.startNotebookEntry(b.dataset.nb));
     if ($('#hm-cont')) $('#hm-cont').onclick = () => { Drill.selectFile(last.fileId); switchView('drill'); Drill.start(); };
-    if ($('#hm-trap')) $('#hm-trap').onclick = () => { Ana.loadMoves(trap.fen, [], null, stm(trap.fen)); switchView('ana'); };
+    if ($('#hm-trap')) $('#hm-trap').onclick = () => Drill.startTrap(trap);
     if ($('#hm-trap-reveal')) $('#hm-trap-reveal').onclick = () => { const t = $('#hm-trap-txt'); if (t && trap) t.innerHTML = esc(trap.text); const r = $('#hm-trap-reveal'); if (r) r.remove(); };
   },
   onHide() { },
@@ -3780,7 +3895,9 @@ const Scout = {
 };
 const Views = { scout: Scout, home: Home, rep: Rep, lib: Library, drill: Drill, play: Play, ana: Ana, games: Games };
 let Cur = 'home';
+function holdHeight() { const m = $('main'); if (m) m.style.minHeight = m.offsetHeight + 'px'; }
 function switchView(v) {
+  $('main') && ($('main').style.minHeight = '');
   if (v === Cur) { Views[v].onShow?.(); return; }
   Views[Cur].onHide?.();
   Cur = v;
@@ -3826,4 +3943,4 @@ Library.init(); Rep.init(); Drill.init(); Play.init(); Ana.init(); Games.init();
 applyLook();
 Home.onShow();
 Store.loadGames().then(() => { setTimeout(() => GameMoves.warm(), 1500); if (!Store._idbHad && Store.data.games.length) Store.saveGames(); Store.save(); if (Cur === 'games') Games.render(); if (Cur === 'home') Home.onShow(); autoSync(); });
-window.__OL = { Scout, drillLines, twinOf, addChild, pathTo, indexGames, START, fileSig, featuredTree, syncFeatured, moveStatus, restore: restoreBackup, Chess, Games, Drill, ENG, Engine, Coach, Library, Builder, AutoNotes, Home, Sound, Store, Rep, Drill, Play, Ana, Games, switchView }; // for debugging
+window.__OL = { sacrificeInfo, hangLoss, seeGain, quiescentSac, offeredSac, pvEndFen, gameStatus, evalCp, winPct, pieceAtFen, PIECE_VAL, materialNet, legalMoveCount, tryMove, classifyGame, ENG, terminalEval, importPgnIntoTree, newTree, mainEnd, Scout, drillLines, twinOf, addChild, pathTo, indexGames, START, fileSig, featuredTree, syncFeatured, moveStatus, restore: restoreBackup, Chess, Games, Drill, ENG, Engine, Coach, Library, Builder, AutoNotes, Home, Sound, Store, Rep, Drill, Play, Ana, Games, switchView }; // for debugging

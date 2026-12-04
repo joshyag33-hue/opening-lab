@@ -41,6 +41,19 @@ Live site: https://opening-lab-chess.netlify.app (Netlify auto-deploys whenever 
 - Scout tab: fetches an opponent's Chess.com/Lichess games, separate indexes for their White/Black games, walks your
   files to find their moves you don't cover ("+ Prepare in file"), and drills your lines they reach.
 - Coach gap check depth: moves 4–25 (default 10, remembered in Settings as coachDep).
+- Game Review Brilliant (v3, `classifyGame()` + `sacrificeInfo()`/`hangLoss()`/`seeGain()`): a sound piece sacrifice
+  = after the move the opponent can win >= 2 net (or >= 1 net when the piece taken is worth 2+ more than its taker),
+  by static exchange on that square, whether or not the engine line takes it; best or within 6% win of best;
+  >= 45% win after; 2nd-best < 97% unless mating; not a check evasion leaving another piece en prise; repeated
+  checking sacs by the same piece (perpetuals) labelled once. The older draw-sacrifice path (stalemate/perpetual
+  when losing, only good move) is unchanged. Tuned on chessigma.com/benchmarks/brilliant (100 Chess.com games):
+  94/100 found. Book = Lichess DB >= 60 games and >= 1.5% share (BOOK_MIN_*), costing < 3% win chance.
+- Move list marks (MV_FLAG): only book, brilliant, great, miss, mistake, blunder get an icon + coloured text.
+- Drawn arrows are always red; knight-move arrows (any colour) are L-shaped. Drill defaults to Test mode.
+  Trap of the day opens in Drill (`Drill.startTrap`). `holdHeight()` stops the page shrinking while stepping
+  moves (Safari has no scroll anchoring, so a shorter page made the board jump).
+- library.js: 11 starters (5 added Dec 2026: Alapin, French Advance, Scotch, KID, Scandinavian), all own-side moves
+  checked with Stockfish (no move drops >= 6% win chance). `src/chessapp.js` is a stale duplicate — ignore it.
 - `window.__OL` exposes the main objects for tests.
 
 ## User preferences
