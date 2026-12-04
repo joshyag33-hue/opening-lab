@@ -680,7 +680,7 @@ function classify(beforeCp, afterCp, color, played, best, opts = {}) {
 // book = Set of node ids that are book moves). Returns { info, ann }. Used by Game Review and the tests.
 function classifyGame(nodes, ev, book) {
   const info = new Map(), ann = {};
-  let prevCls = null; const lastSac = {};
+  let prevCls = null;
   for (let i = 1; i < ev.length; i++) {
     if (!ev[i] || !ev[i - 1]) break;
     const node = nodes[i]; const col = stm(nodes[i - 1].fen); const s = col === 'w' ? 1 : -1;
@@ -714,14 +714,8 @@ function classifyGame(nodes, ev, book) {
     // getting out of check while some OTHER piece stays en prise is a forced reply, not a sacrifice
     let evasion = false; try { evasion = new Chess(nodes[i - 1].fen).inCheck() && sac.sq !== node.uci.slice(2, 4); } catch (e) { }
     const isSac = legalCount > 1 && !evasion && (sac.loss >= 2 || (sac.loss >= 1 && sac.hang >= 2));
-    const sacPiece = isSac ? pieceAtFen(nodes[i - 1].fen, node.uci.slice(0, 2)) : null;
-    // Perpetual guard: right after a Brilliant checking sacrifice, another checking sacrifice by the same
-    // kind of piece (rook check after rook check...) is the same idea repeating — label it once. Also, in a dead-level position
-    // any repeat sacrifice by the same piece type right after the last one counts only once.
-    const level = Math.abs(a) <= 30; let chk = false; try { chk = new Chess(node.fen).inCheck(); } catch (e) { }
-    const prevS = lastSac[col];
-    const repeatSac = isSac && prevS && prevS.piece === sacPiece && prevS.ply === i - 2 && ((chk && prevS.chk) || (level && prevS.level));
-    const isBrilliant = isSac && !repeatSac &&
+    // Every sacrifice that qualifies is Brilliant — including each rook check in a perpetual (owner's choice).
+    const isBrilliant = isSac &&
       (node.uci === ev[i - 1].best || mateBest || wb - wa <= 6) && wa >= 45 &&
       (w2nd == null || w2nd < 97 || (afterMate != null && afterMate > 0));
     // Draw sacrifice (!!): the other Brilliant. You are losing, you
@@ -738,11 +732,6 @@ function classifyGame(nodes, ev, book) {
       s * b <= -50 && wa >= 25 && offered.loss >= 3 && (offered.drawAfterCapture || pvEndDraw) &&
       gapCp != null && gapCp >= 150;
     const isBrilliantAll = isBrilliant || isDrawBrilliant;
-    // remember a Brilliant sacrifice so the same idea repeated next move (perpetual) is not labelled again
-    const movedP = pieceAtFen(nodes[i - 1].fen, node.uci.slice(0, 2));
-    if (repeatSac || (prevS && prevS.ply === i - 2 && chk && prevS.chk && movedP === prevS.piece)) lastSac[col].ply = i; // same piece still checking — the same idea, keep suppressing it
-    else if (isBrilliantAll && isSac) lastSac[col] = { piece: sacPiece, ply: i, chk, level };
-    else if (lastSac[col] && lastSac[col].ply !== i - 2 && lastSac[col].ply !== i) delete lastSac[col];
     // Great (!): best/near-best and the only good move (2nd-best >=150cp
     // worse), or a move that flips the game (losing to equal, equal to
     // winning). Brilliant takes priority — a move is never both.

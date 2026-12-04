@@ -44,8 +44,8 @@ Live site: https://opening-lab-chess.netlify.app (Netlify auto-deploys whenever 
 - Game Review Brilliant (v3, `classifyGame()` + `sacrificeInfo()`/`hangLoss()`/`seeGain()`): a sound piece sacrifice
   = after the move the opponent can win >= 2 net (or >= 1 net when the piece taken is worth 2+ more than its taker),
   by static exchange on that square, whether or not the engine line takes it; best or within 6% win of best;
-  >= 45% win after; 2nd-best < 97% unless mating; not a check evasion leaving another piece en prise; repeated
-  checking sacs by the same piece (perpetuals) labelled once. The older draw-sacrifice path (stalemate/perpetual
+  >= 45% win after; 2nd-best < 97% unless mating; not a check evasion leaving another piece en prise. Every
+  qualifying sac is Brilliant, including each rook check in a perpetual (owner wants all of them). The older draw-sacrifice path (stalemate/perpetual
   when losing, only good move) is unchanged. Tuned on chessigma.com/benchmarks/brilliant (100 Chess.com games):
   94/100 found. Book = Lichess DB >= 60 games and >= 1.5% share (BOOK_MIN_*), costing < 3% win chance.
 - Move list marks (MV_FLAG): only book, brilliant, great, miss, mistake, blunder get an icon + coloured text.
