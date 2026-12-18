@@ -16,7 +16,7 @@ chess = open('deps/chess.js').read()
 chess = re.sub(r'\nexport \{[^}]*\};\s*\n//# sourceMappingURL=.*', '\n', chess)
 lic = "/*! chess.js (BSD-2-Clause) (c) Jeff Hlywa. Stockfish 18 (GPLv3, https://stockfishchess.org) via stockfish.js by Nathan Rugg — https://github.com/nmrugg/stockfish.js */\n"
 app = open('app.js').read()
-fill = lambda wasm, js: shell.replace('/*SF_WASM*/', wasm).replace('/*SF_JS*/', js).replace('/*CHESSJS*/', lic + chess).replace('/*LIBRARY*/', open('library.js').read()).replace('/*FEATURED*/', open('featured.js').read()).replace('/*APP*/', app)
+fill = lambda wasm, js: shell.replace('/*SF_WASM*/', wasm).replace('/*SF_JS*/', js).replace('/*CHESSJS*/', lic + chess).replace('/*LIBRARY*/', open('library.js').read() + '\n' + open('eco.js').read() + '\n' + open('plans.js').read()).replace('/*FEATURED*/', open('featured.js').read()).replace('/*APP*/', app)
 open('../index.html', 'w').write(fill('', '')); print('website  -> ../index.html')
 sfb = 'package/bin/stockfish-18-lite-single'
 if fetch('stockfish@18.0.7', sfb + '.js', 'deps/sf.js') and fetch('stockfish@18.0.7', sfb + '.wasm', 'deps/sf.wasm'):

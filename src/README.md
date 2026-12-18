@@ -54,8 +54,111 @@ Live site: https://opening-lab-chess.netlify.app (Netlify auto-deploys whenever 
   moves (Safari has no scroll anchoring, so a shorter page made the board jump).
 - library.js: 11 starters (5 added Dec 2026: Alapin, French Advance, Scotch, KID, Scandinavian), all own-side moves
   checked with Stockfish (no move drops >= 6% win chance). `src/chessapp.js` is a stale duplicate — ignore it.
+- Dec 9 batch: left click on a board clears your drawn arrows/highlights. Analyze has 🟢 Engine / 🔵 Repertoire
+  arrow switches (Store.S.arrowEngine / arrowRep); the repertoire arrow only shows on the side-you-analyze's turn.
+  Explorer: every repertoire move is a green ✓ (no 📖); "My games" dates are short (shortDate). Mates: Best only if
+  it mates or shortens the mate (M2->M1); M1->M2 / M2->M2 = Excellent, never Brilliant/Great; walking into a mate
+  you weren't facing = Mistake (Blunder if win% >= 20). Accuracy curve 0.048 (was 0.04354). Brilliant!! = spin +
+  sparkle (Board.celebrate) + Sound.brilliant; Safari audio unlocked on first gesture (Sound.unlock). Analyze side
+  cards are collapsible/movable (panelize, Store.S.panels) with a separate Report card; holdHeight/watchHeight hold
+  the active view's height (no Safari jump). Analyze editing: typing a different move at an existing branch (no game
+  loaded) becomes the main line; ✕ Delete move (Delete key, Undo toast); ↑ Main line. Save line pre-picks the file
+  holding the line. computePrep checks the side you analyze. Greeting/sidebar use the visitor's Chess.com username
+  (userName/paintUser). "Your openings" grouped by opening+color (openingGroup), ▸ shows variations. Trap of the day
+  shows the opponent's move first, then plays the line out (Drill.playOut). touch-action: manipulation (no
+  double-tap zoom).
+- Library: top card "My repertoire" (Library.renderMine) lists every file the visitor has, White then Black; a green ★
+  marks files they made (no featId, libId or study src — AI-built files count as theirs). Featured and Starter cards
+  only offer files you don't have yet; when none are left they say "Nothing left here". SITE_OWNER ('joshyag33', her
+  Chess.com username) sees the ★ on every featured file. Library order: AI builder, My repertoire, Featured, Starters.
+- Featured order must never change (visitors' copies are matched by index/featId): when regenerating from a backup,
+  sort the backup's files into the live FEATURED order first and append new files at the end.
 - `window.__OL` exposes the main objects for tests.
 
 ## User preferences
 - Uses Safari on a Mac; GitHub user joshyag33-hue. Likes short plain-language summaries of changes.
 - Wants changes shipped to the live site after testing, plus the updated offline file.
+
+## Dec 10 additions (not uploaded yet)
+- **Weekly summary** (`weekSummary`) — one line at the top of the Home 📈 Progress card: moves learned this week, accuracy vs last week, days drilled, streak. No separate graphic.
+- **Endgame trainer** — Drill option `endgame`. `harvestEndgames()` pulls endgame positions (`isEndgame`: N/B/R/Q material ≤ 26 points) where you made a Mistake/Blunder/Miss out of every saved Game Review into the notebook (src `endgame`); the drill shows only endgame notebook entries. After a right answer it waits with **Next ▸** and **▶ Play it out vs Stockfish** (Play preset from that FEN).
+- **Repertoire coverage map** (`Games.renderCov`) — My Games card: a left→right family tree of the first 10 plies of your games for the chosen color (moves seen in ≥2 games once you have 10+ games). Each box = move, games, your score. Blue = position in one of your files of that color, red = opponent move not covered, orange = you left your file, grey = after that. Branches still in your files start open, others closed; click a box to open/close (state in `covOpen`), ↗ or a leaf opens the line in Analyze. "Biggest holes" table below.
+
+## Dec 10, part 2 (not uploaded yet)
+- **🔬 Insights tab** (`Insights`, view `ins`, after My Games). Weak spots (`#gm-weak`) and Repertoire coverage (`#gm-cov`, still rendered by `Games.renderCov`) moved here from My Games.
+  - Background queue: `Insights.run()` reviews the newest N games of the sidebar filter (`Store.S.insN`, 25/50/100/all) with `reviewForStats` (depth 12, MultiPV 3, `classifyGame`, book = your files only) only while the tab is open (`Store.S.insAuto`, ⏸ Pause). Results: `Store.data.gstats[id] = { h, d, e0, m: [[clsIdx, acc, evalAfterCp(±10000 keeps mates), best?, bestSan?]], mt }`. A ⭐ saved game's full Game Review is used instead when present (`gstat`).
+  - `insightStats(games)`: you vs peers (= your opponents in the same games). Accuracy (harmonic/mean blend like the Game Review) by phase (endgame = `isEndgame`, opening = first 10 moves), in prep / 10 moves after leaving prep, color, time control, result, 5-game trend; move types per game; blunders/100 by phase; missed forced mates; conversion (win% ≥ 85 reached); piece of each mistake; tactics; open/semi/closed (pawns at ply 30); queens off at ply 40; eval swing; time stats from `g.clk` (tenths of a second, saved at fetch from `[%clk]`; `g.tcs` = time_control; `g.term` = lost-time/won-time); tilt (next game within 3 h), resilience, comebacks, game length, opponent rating. `Insights.summary` writes the Strengths / Work on lines.
+  - `fullGame(g)` parses the whole PGN (GameMoves stops at 50 plies).
+  - The endgame trainer (`harvestEndgames`) also takes endgame mistakes from these background reviews.
+- **Repertoire right column** (`#rep-side`) uses `panelize(…, 'rep')`: every card collapsible/movable. `renderAll` moves its cards out of `#rep-body` (marked `data-rb`). `panelize` now keeps a MutationObserver so cards that redraw their own title (engine, explorer) get their buttons back.
+- **Copy for Claude** removed from Repertoire.
+- **Auto-notes:** an eval only shows next to an opening name (no eval-only notes).
+- **Starter auto-notes built in:** `LIBRARY[i].auto` = `{ "e4 c6 d4 d5 e5": { name, eval?, trap? } }` (names from the lichess-org/chess-openings list, CC0; evals with Stockfish depth 14; no traps were found because the starter lines only use sound moves). `applyLibAuto` applies them in `addStarter`, and once on load to starters added earlier (`f.libAutoV`).
+- **Coverage tree zoom:** starts fitted to show the whole tree (`Games.covZoom == null` = fit, CSS `zoom` on `.ct-zoom`); − / + / Fit / Expand all / Collapse, Ctrl+scroll and two-finger pinch.
+- **Insights time card:** clock lead after move 10 and 20 (`meta.lead`), score when ahead / even (±10 s) / behind at move 20 (`meta.leadScore`), time scrambles (`meta.scramble`): the first moment both clocks are under 1 min with your win chance 35–65%, only for time controls over 1 min.
+
+## Dec 10, part 3 (not uploaded yet)
+- Insights counts **rated games only** (`Insights.games()`: `g.rated !== false`; `rated` saved at Chess.com fetch, so older fetched games count until refetched). Weak spots + coverage on this tab use the same set.
+- gstats **v2** adds `om` = only-move moments `[[ply, found]]` (best keeps win% ≥ 30 and the 2nd best is 20+ worse; found = engine move or within 5%). Older v1 entries get re-reviewed.
+- New in `insightStats`: clutch (`om`), first-mistake move (`firstErr`), accuracy by piece moved (`pieceAcc`), held worse positions (`defend`: min win% 15–35), saves (min win% ≤ 15, drew or won), sharpness (`meta.sharp`: lead changes, opposite-side castling, mates, decisive, length), `when` (time of day, weekday, session index: games < 45 min apart), `ops` (umbrella = `openingGroup().base`, variations = `.fam`).
+- New cards: 📖 Openings (umbrellas, click for variations, top 10 + show all), 🎭 You play most like… (`likeHtml`: 7 traits vs 11 hand-set player profiles, labelled "just for fun"), 📅 When you play best, 🛟 Saved games (Open → Analyze). ▲▼ month arrows (last 30 days vs the 30 before, needs ≥ 3 reviewed games in each) on the main accuracy / move-quality / time / defense rows. Grid is a CSS-columns masonry.
+- Insights Openings are named **from the moves** (`ecoOf`): deepest position up to move 20 found in `eco.js` (lichess-org/chess-openings, CC0, "Family: Variation" level, 93 KB, inlined by build.py with library.js). Position-based, so transpositions land right. London / Jobava London / Colle / Stonewall / Torre / Trompowsky get their own family (`ECO_SYSTEMS`). Table split ♔ As White / ♚ As Black, top 8 each + show all.
+- Win/loss score colours everywhere in Insights (`scoreCls`): under 47% red, 47–53% yellow, above 53% green. The Saved games list card was removed (the Held / Comebacks rows stay in Mental game).
+
+## Dec 11 (not uploaded yet)
+- **Featured = 12/11 backup, 23 files.** Her files were renamed (e.g. "Sicilian dragon" → "hyperaccelerated dragon"); matched to the live FEATURED order by tree overlap (all ≥ 0.92), Smith-Morra/England swapped back to live order, 6 new files appended (17–22: Stafford, Danish, Vienna gambit, Vienna Max Lange, vienna sidelines, Caro Kann). FEAT_PREV got the 12/9 version's sigs too.
+- **Featured auto-notes:** `genfeat.py` (in the test folder; logic: ecoMap names where the position's name differs from the parent's, eval next to new names, traps where the opponent's move gives ≥ 15 win% at depth 14) → `userdata/featauto.json`, merged by `make_featured.py` (fills only what a node lacks). 56 new traps.
+- Coverage tree: one-line compact boxes (move · games·score; status in tooltip), zoom keeps the point under the cursor/fingers in place (buttons zoom around the centre); ↗/leaf opens Analyze at that move (`mainEnd`).
+- Accuracy curve stricter (0.048 → 0.052, no +1 bonus) to sit closer to Chess.com. gstats v3 → background reviews redo once.
+- "You play most like…": 33 players, 8 **style** traits (sharp, sacrifices, captures & checks, queen trades, open positions, 1.e4 (half weight), reaching endgames, game length), weighted distance; shown as two markers on a scale, explicitly style not strength.
+
+## Dec 11, part 2 (not uploaded yet)
+- **Opening plans** (`plans.js`, inlined by build.py): `PLANS` keyed by opening name, `planFor(name)` tries the full name → "Family: Variation" → "Family". Shown in auto-notes (🧭 Plan) wherever a name starts, for every file (featured, starters, user Auto-notes runs).
+- **Engine line** (`auto.line`, ⚙): Stockfish depth 18, 6 half-moves, for every named position in the featured files (148) and starters (223); `genline.py` in the test folder. `make_featured.py` keeps `line`. Returning visitors' unedited featured copies get new notes once via `FEAT_AUTO_V` (no toast); starters via `libAutoV` 2.
+- **Style match traits:** sharp, sacrifices, captures & checks, queen trades, open positions, gambits (down material by choice ≤ move 12), castles early (by move 10), pawn storms (2+ pushes toward the castled enemy king), keeps the bishops (BxN trades). 33 player profiles updated.
+- **Weak spots removed.** Openings rows under 47% get a 🤖 (Builder with the ECO line: `ecoMap().fam` / entry moves); "🎯 Drill where I left prep" sits in the Openings header (`#gm-gdrill`).
+- **Insights by time:** `Insights.base()` = rated games of the sidebar time control, `range()` = `Store.S.insT` (7/30/90/365/all/custom with `insFrom`/`insTo`), default 90 days. Month arrows use `base()`.
+- **Home rating:** its own 1M/3M/1Y/All picker (`Store.S.homeRatT`, default 3M), time control from the sidebar, shows the change over the period.
+- Fixed duplicate id: Repertoire file card is `#rep-filecard` (`#rep-main` is the Make-main-line button).
+
+## Dec 12 (not uploaded yet)
+- **My Games has sub-tabs** (`Games.tab`, `Store.S.gmTab`): 🎮 Games (fetch + search + list) · 🔬 Insights (`#gm-p-ins`, `Insights.visible()` = My Games open on that tab; the queue pauses otherwise) · 🌳 Openings (coverage tree + Your openings) · 📉 Weak spots (back, with its own 🎯 drill button) · ⭐ Saved. The separate Insights nav button / view is gone.
+- 🤖 build buttons (Weak spots and Insights Openings) hide when one of your files of that color already has the position (`filesAt`).
+- Worse / lost / winning in Insights must last for 2 of your moves in a row (`myW` pairs) — "Saved worse positions" (renamed from Held) and Comebacks have ⓘ explanations.
+- **🗡 Tactics card:** `tacticMotif(fen, uci, mateAfter)` names a move: back-rank mate, checkmate, double check, fork, discovered attack, pin, skewer, hanging piece, promotion, mating attack. Found = your Great/Brilliant move or your best move punishing an opponent mistake; Missed = your Miss (or mistake right after their mistake) using the stored best move; Fell for = the opponent's version of Found.
+- Style match: 10th trait **exchange sacrifices** (your Rx minor piece taken back while not losing); player profiles updated.
+- Sharpness rows (opposite castling, checkmates, decisive) are no longer score-coloured.
+- Style match traits 11–13: counterattacks when worse (checks/captures while win% ≤ 35), keeps tension (pawn-takes-pawn available in the first 20 moves but not taken), piece sacs at the king (your Brilliant N/B/R/Q move giving check or landing within 2 squares of the enemy king). Profiles updated.
+- Per-game chess.js work in `insightStats` (tactic motifs, BxN, exchange sacs, tension) is cached with `gmemo` (key: game id + review hash/version) — a repeat pass is ~1 ms per game.
+- **▲/▼ on every row vs the period before** (same length as the picked range; none for All time): `Insights.render` runs `paint(Rp, true)` to record last period's row values (keyed card section + label), then `paint(R, false)` draws with arrows (hover = old value). Needs 5+ reviewed games in both periods and a row sample of 5+ (biggest number in the row's note). The review queue also covers `prevGames()`.
+- **📈 Most improved / 📉 Slipped** (`renderChanges`) in the top card: the 3 biggest good and bad changes (percentage points, or ~relative size for per-game numbers).
+- Reviews are cached per game (`gstats`), so switching ranges never re-analyses — only unreviewed games run.
+
+## Dec 13 (not uploaded yet)
+- **Home:** ▶ Pick up where you left off sits in the third box of the top row (Trap of the day removed); Today's training card removed; rating label names the picked period.
+- **Insights:** cards placed into two columns by `Insights.balance()` (Accuracy pinned left, Tactics pinned right, the rest go to the shorter column); tactics "Spotted" coloured against peers per motif (gstats **v4** stores the best move for both sides' mistakes → peers' missed tactics); skip-redraw key in `render()`; 🎯 Train buttons (`trainBtn`/`train`) on Work on / Slipped items and on red Openings rows you already have a file for.
+- **Bug fix:** `GameMoves.warm()` left a finished promise marked busy when there was nothing to do, so new games were never indexed and Drill.onShow re-ran itself forever (page freeze). Flag now cleared in `finally`; Drill only re-renders when `GameMoves.ready()`.
+- **Drill tabs** (`Store.S.drillTab`): 🎯 Openings (daily, left prep in lost games, scout, all/white/black, files) · 🧩 Practice (endgame trainer, mistake notebook, 📍 Left my prep, 🧩 Puzzles from your games, ♚ Checkmate drills, ⚔ Tactics drills, 🏁 Convert the win). Openings-only options hidden on Practice; Practice options row (`#dr-popts`) for puzzle type / mate pattern / endgame level.
+- **📍 Left my prep** (`PrepNb`, `Store.data.prepnb`, `harvestPrep`): positions from your games where your file had a move and you played another; drilled with the notebook flow.
+- **Practice** module (`practice.js` section of app.js): own-game puzzles (`ownPuzzles`: your Miss / missed punishments, start one move before, multi-move up to 3 of your moves or a won position, engine-checked alternatives within 3%; failed ones come back via `Store.data.puzOwn`); Lichess puzzles fetched live from `lichess.org/api/puzzle/batch/{theme}` anonymously (difficulty from your per-type rating `Store.S.puzR` vs 1500; small cache `Store.data.puzCache`, seen ids `puzSeen`; Elo K=24); Convert the win (`EG_LEVELS`, 9 levels, positions verified winning with Stockfish; you vs Stockfish depth 18; checkmate = pass, any draw = fail, fails if the engine edge drops ~15 points under the start for 4 moves; `Store.data.egc` unlocks levels). Hint button works in all of them.
+- Drill and Play side panels use `panelize` (collapsible/movable) like Analyze and Repertoire; Scout width matches the other pages.
+
+## Dec 16 changes (offline build only — not uploaded)
+- **Accuracy/labels calibrated on Chess.com reviews:** labels use a steeper win% curve (k=0.0085, same 5/10/20 cutoffs); accuracy uses a per-move curve of 0.08 and a plain average, and harmless moves in decided positions (≥90% / ≤10%) don't count. Averages ≈ +2 above Chess.com on 4 test games. Brilliant/Great unchanged (100-game benchmark identical, 94/100). "Allows mate" rule no longer fires when already lost. Saved reviews re-scored on load (`cal: 2`); Insights stats v5.
+- **Insights:** one column of collapsible sections (remembered; Accuracy and Tactics open), jump chips, Expand/Collapse all, three W/D/L donuts, ✨ Brilliants section (mini board, Open jumps to the move), picker built once and custom dates need Apply, review keeps running in the background (pauses on Analyze, Play and puzzles), auto-balance removed.
+- **Banned opponents** (Chess.com fair-play closures, checked once and cached via `api.chess.com/pub/player`) are left out everywhere and tagged 🚫 in the game list.
+- **Practice limits:** 200 most recent positions of the sidebar time control; right first time = done (Left my prep comes back once after 3 weeks).
+- **My Games:** tabs stay drawn until data changes; game list 50 at a time.
+- **Library:** ChessReps-style cards, 3 per row (key-position board, tag, progress, ▶ Start learning).
+- **Puzzles:** Rated/Learning modes, wrong move shown ~1s, 2 strikes shows the solution in Rated (checkmate puzzles never lock), best-move arrow in Learning, dashboard.
+- **Endgames:** basic levels only (queen/rook mate, rule of the square, K+P opposition, Q vs pawn on 7th, protected/outside passed pawn, breakthrough), 86 Stockfish-verified positions with nothing hanging; 3-level hints; Lichess tablebase feedback when online.
+
+## Dec 17 changes (offline build only — not uploaded)
+- **Insights is its own tab** (sidebar) with sub-tabs: Overview · Accuracy · Tactics · Openings · Style · Mindset, and its own time control (separate from the sidebar). Repeated stats removed (tactics found/missed/sacrifices from Style; forced mates missed from Move quality — they live in Move quality / Tactics). Numbers are prepared a few games at a time so the page never freezes.
+- **Accuracy:** game accuracy = average move accuracy spread around 80 (×1.4, softened above 95). Fitted on 7 Chess.com reviews: average ≈ +1.7 above Chess.com; 90+ games no longer low, sub-70 games no longer high. Labels/Brilliant unchanged.
+- **Brilliants:** small boards show the position after the move with the move highlighted and the !! badge on the square.
+- **Library:** board shows where the opening starts (file start, or the last named opening position in the first 8 moves); board 70% wide. 💤 Rest / ⏰ Wake up on each of your cards.
+- **💤 Rest:** a resting file stays in Repertoire, the Openings tree and its own file drill; it's left out of Daily / All White / All Black / Both colors, Left my prep and prep checks; its review dates shift forward by the rest time when it wakes. In Analyze its blue arrow only shows if no awake file reaches the position.
+- **Look in Analysis** (endgame trainer, notebook, Left my prep, puzzles, Convert the win): best move as main line, your move as side line, ↩ Back to drill.
+- **Endgame trainer:** keeps going while only one move holds the result (tablebase when online, else engine), up to 8 moves.
+- **Speed:** loading bar the moment a tab is pressed; background review steps aside for 2.5 s after any click; game reading, practice harvesting and opening names happen in the background (Drill first open 3 s → <0.1 s with 360 games).
