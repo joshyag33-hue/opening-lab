@@ -410,6 +410,8 @@ body.ui-busy::before{content:'';position:fixed;top:0;left:0;height:3px;width:100
 body.ui-busy{cursor:progress}@keyframes uibar{from{background-position:-50% 0}to{background-position:150% 0}}
 button.tab-load::after{content:'';display:inline-block;width:10px;height:10px;margin-left:6px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-1px}
 @keyframes spin{to{transform:rotate(360deg)}}
+.ins-pane.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}@media(max-width:1000px){.ins-pane.split{display:flex}}
+.ins-col2{display:flex;flex-direction:column;gap:10px;min-width:0}.ins-col2>.card{margin:0}
 </style>
 </head>
 <body>

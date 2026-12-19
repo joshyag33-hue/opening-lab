@@ -123,13 +123,37 @@ const Store = {
     try { const db = await this.idb(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(this.data.games, 'games'); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
     catch (e) { toast('Could not save games to browser storage'); }
   },
+  // 💾 Storage: localStorage only gets ~5 MB, so it keeps just the small things (files, settings, progress).
+  // Everything that grows with your games (Insights stats, puzzles, practice lists, saved reviews, opponent
+  // checks) lives in IndexedDB like the games do. A copy of the small part goes to IndexedDB too, so even a
+  // full localStorage never loses a save.
+  BIG: ['gstats', 'puzCache', 'puzSeen', 'puzOwn', 'puzStats', 'oppSt', 'notebook', 'prepnb', 'egc', 'savedGames'],
+  slim() { const o = { ...this.data, games: [], savedAt: Date.now() }; for (const k of this.BIG) delete o[k]; return o; },
+  async idbPut(pairs) { const db = await this.idb(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); const st = t.objectStore('kv'); for (const [k, v] of pairs) st.put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); },
+  async idbGet(keys) { const db = await this.idb(); return new Promise((res, rej) => { const t = db.transaction('kv'); const st = t.objectStore('kv'); const out = {}; for (const k of keys) { const q = st.get(k); q.onsuccess = () => { out[k] = q.result; }; } t.oncomplete = () => res(out); t.onerror = () => rej(t.error); }); },
   save() {
     this.ver++;
-    try { localStorage.setItem(this.key, JSON.stringify({ ...this.data, games: [] })); }
-    catch (e) {
-      // try dropping cached games first
-      toast('Could not save to browser storage! Use Settings → Backup.', 5000);
-    }
+    const slim = this.slim(); let lsOk = true;
+    try { localStorage.setItem(this.key, JSON.stringify(slim)); } catch (e) { lsOk = false; }
+    clearTimeout(this._bt); this._bt = setTimeout(() => { this._bt = null; this.saveBig(); }, 1200);
+    if (!lsOk && !this._warned) { this._warned = true; toast('Browser storage is nearly full — your data is still being saved (in the browser database), but please download a backup now and then (Settings → Backup).', 7000); }
+  },
+  async saveBig(slim) {
+    if (!this._bigLoaded) return; // don't overwrite the database before it has been read
+    try { await this.idbPut([['slim', slim || this.slim()], ...this.BIG.map(k => ['big:' + k, this.data[k]])]); this._bigErr = 0; }
+    catch (e) { if (!this._bigErr++) toast('Could not save to the browser database! Download a backup (Settings → Backup).', 6000); }
+  },
+  // read the big parts (and move them out of localStorage the first time)
+  async loadBig() {
+    try {
+      const r = await this.idbGet(['slim', ...this.BIG.map(k => 'big:' + k)]);
+      // the small part: use the database copy if it is newer (localStorage was full)
+      const ls = this.data.savedAt || 0;
+      if (r.slim && (r.slim.savedAt || 0) > ls + 1000) { const keep = {}; for (const k of this.BIG) keep[k] = this.data[k]; Object.assign(this.data, r.slim, keep); this.data.settings = { ...DEFAULT_SETTINGS, ...this.data.settings }; }
+      for (const k of this.BIG) { const v = r['big:' + k]; if (v !== undefined && v !== null) this.data[k] = v; }
+    } catch (e) { }
+    this.data.savedGames ||= [];
+    this._bigLoaded = true; this.save();
   },
   _t: null,
   saveSoon() { this.ver++; clearTimeout(this._t); this._t = setTimeout(() => this.save(), 600); },
@@ -240,8 +264,6 @@ function renderTree(tree, curId, el, { onClick, ann = {}, pre = null, mastery = 
     if (flag) { const ic = document.createElement('span'); ic.className = 'mvic ' + a.cls; ic.textContent = CLS[a.cls].icon; ic.title = CLS[a.cls].label; sp.append(ic); }
     sp.append(node.san);
     if (node.note) { const f = document.createElement('span'); f.className = 'noteflag'; f.textContent = '✎'; f.title = node.note; sp.append(f); }
-    if (node.prio === 'must') { const f = document.createElement('span'); f.className = 'noteflag'; f.textContent = '⭐'; f.title = 'Must know from here'; sp.append(f); }
-    if (node.prio === 'rare') { const f = document.createElement('span'); f.className = 'noteflag'; f.textContent = '◌'; f.title = 'Rare line'; sp.append(f); }
     if (node.auto?.trap) { const f = document.createElement('span'); f.className = 'noteflag'; f.textContent = '⚠'; f.title = node.auto.trap; sp.append(f); }
     if (!node.children.length && twinOf(tree, node.id)) { const f = document.createElement('span'); f.className = 'noteflag tr'; f.textContent = '↔'; f.title = 'Transposes — this line continues in another line of the file'; sp.append(f); }
     if (mastery && !node.children.length) { const ls = lineStatus(tree, node.id, mastery); if (ls) { const d = document.createElement('span'); d.className = 'ldot ' + ls; d.title = { green: 'Line learned', yellow: 'Line in progress', red: 'Line has a move you got wrong', grey: 'Line not drilled yet' }[ls]; sp.append(d); } }
@@ -597,6 +619,16 @@ function hangLoss(fen, color) {
   }
   return best;
 }
+// what the opponent (to move) wins by capturing on one given square (best capturer + exchange)
+function sqLoss(fen, sq) {
+  let c; try { c = new Chess(fen); } catch (e) { return 0; }
+  let best = 0;
+  for (const mm of c.moves({ verbose: true }).filter(x => x.to === sq && x.captured)) {
+    const nx = tryMove(fen, mm.from + mm.to + (mm.promotion || '')); if (!nx) continue;
+    best = Math.max(best, (PIECE_VAL[mm.captured] || 0) - seeGain(nx.fen, sq));
+  }
+  return best;
+}
 // fen with the other side to move (a "pass") — to ask "what was already hanging before my move?"
 function passFen(fen) { const p = fen.split(' '); p[1] = p[1] === 'w' ? 'b' : 'w'; p[3] = '-'; return p.join(' '); }
 // sacrificeInfo: how much material the move offers. loss = what the opponent can win right after the
@@ -730,7 +762,25 @@ function classifyGame(nodes, ev, book) {
     const w2nd = secondLine ? winPct(s * evalCp(secondLine)) : null;
     // getting out of check while some OTHER piece stays en prise is a forced reply, not a sacrifice
     let evasion = false; try { evasion = new Chess(nodes[i - 1].fen).inCheck() && sac.sq !== node.uci.slice(2, 4); } catch (e) { }
-    const isSac = legalCount > 1 && !evasion && (sac.loss >= 2 || (sac.loss >= 1 && sac.hang >= 2));
+    // a piece you already left en prise with your PREVIOUS move (and the opponent didn't take) is not a new
+    // sacrifice — otherwise every move after an earlier offer would count (e.g. 9.Nb5 a6 10.d5, 11.Bf4, 14.Qxe5)
+    // …but only when that first offer was itself a mistake (e.g. 9.Nb5? a6 — then 10.d5, 11.Bf4, 14.Qxe5 aren't Brilliant);
+    // if the original offer was a good move, keeping it on offer can still be Brilliant (Chess.com does the same)
+    let stale = false;
+    if (sac.sq && sac.sq !== node.uci.slice(2, 4) && i >= 2) {
+      try {
+        let j = i - 2, origin = null;
+        for (let k = 0; j >= 1 && k < 10; k++, j -= 2) {
+          const inChk = new Chess(nodes[j].fen).inCheck(); // they were in check: they couldn't take it then
+          const pieceThere = pieceAtFen(nodes[j].fen, sac.sq) === pieceAtFen(node.fen, sac.sq);
+          if (!pieceThere || !(inChk || sqLoss(nodes[j].fen, sac.sq) >= sac.hang)) break;
+          if (!inChk) origin = nodes[j];
+        }
+        const oc = origin && info.get(origin.id)?.cls;
+        stale = !!origin && ['inaccuracy', 'mistake', 'blunder', 'miss'].includes(oc);
+      } catch (e) { }
+    }
+    const isSac = legalCount > 1 && !evasion && !stale && (sac.loss >= 2 || (sac.loss >= 1 && sac.hang >= 2));
     // Every sacrifice that qualifies is Brilliant — including each rook check in a perpetual (owner's choice).
     const isBrilliant = isSac &&
       (hadMate ? topOrMate : (topOrMate || wb - wa <= 6)) && wa >= 45 &&
@@ -762,7 +812,7 @@ function classifyGame(nodes, ev, book) {
     const allowsMate = afterMate != null && afterMate < 0 || (ev[i].line?.forced != null && s * ev[i].line.forced < 0);
     const wasMated = bestMate != null && bestMate < 0;
     if (allowsMate && !wasMated && wb >= 5 && legalCount > 1 && ['best', 'excellent', 'good', 'inaccuracy', 'mistake'].includes(cls)) cls = wb >= 20 ? 'blunder' : 'mistake';
-    if (book.has(node.id) && cpLoss <= 30 && wb - wa < 3 && !['inaccuracy', 'mistake', 'blunder'].includes(cls)) cls = 'book';
+    if (book.has(node.id) && cpLoss <= 30 && wb - wa < 3 && !['inaccuracy', 'mistake', 'blunder', 'brilliant'].includes(cls)) cls = 'book'; // a Brilliant book move stays Brilliant
     // Miss: the opponent just erred and you didn't punish it — you had
     // a winning position (wb >= 60) and let it slip below 60 without
     // losing material for it (a material loss stays a Mistake/Blunder).
@@ -1339,15 +1389,14 @@ const Rep = {
         </div>
         <div id="rep-auto-v"></div>
         <div class="small muted" id="rep-hint" style="margin-top:8px"></div><div class="small" id="rep-trans" style="margin-top:4px"></div>
-        <div class="row small" style="margin-top:6px"><span class="muted">Line priority from this move on:</span><select id="rep-prio" class="small"><option value="">(inherit)</option><option value="must">⭐ Must know — drilled 3× as often</option><option value="normal">Normal</option><option value="rare">Rare — drilled less</option></select><span class="muted" id="rep-prio-eff"></span></div></div>
-      ${Store.S.showNotes ? `<div class="card" id="rep-notes"><h3 style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--text)"><span id="rep-note-h">Notes</span></h3><textarea id="rep-note" rows="4" placeholder="What's the idea here? Plans, traps, typical mistakes, what to do if they deviate…"></textarea></div>` : ''}
+</div>
+      <div class="card" id="rep-notes"><h3 style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--text);display:flex;align-items:center"><span id="rep-note-h">Notes</span><span class="sp"></span><button class="small" id="rep-addnote" title="Write your own note on this move">✎ Add note</button></h3><textarea id="rep-note" rows="4" style="display:none" placeholder="What's the idea here? Plans, traps, typical mistakes, what to do if they deviate…"></textarea></div>
       <div class="card" id="rep-coachbox" style="display:none"></div>
       <div class="card" id="rep-eng"></div>
       <div class="card" id="rep-ex"></div>`;
     $('#rep-setstart').onclick = () => { f.startId = this.nodeId === 'root' ? null : this.nodeId; Store.save(); const want = this.nodeId, got = fileStart(f); toast(got !== want && want !== 'root' ? 'The file branches before that move, so it starts at the branch point instead (' + (startLabel(f) || 'move 1') + ') — otherwise those lines would be skipped.' : (f.startId ? 'File now starts after ' + startLabel(f) + '. Drills begin here; earlier moves are played automatically.' : 'File starts from the initial position'), 5000); this.renderAll(); };
     $('#rep-coach').onclick = () => Coach.run(f);
     $('#rep-auto').onclick = () => AutoNotes.run(f);
-    $('#rep-prio').onchange = e => { const n = f.tree.nodes[this.nodeId]; if (e.target.value) n.prio = e.target.value; else delete n.prio; Store.save(); this.refresh(); };
     $('#rep-edit').onclick = () => this.editFile();
     $('#rep-ms').onchange = e => { Store.S.mastery = e.target.checked; Store.save(); this.renderAll(); };
     $('#rep-imp').onclick = () => this.importPgn();
@@ -1362,6 +1411,7 @@ const Rep = {
     $('#rep-drill').onclick = () => { Drill.selectFile(f.id); switchView('drill'); };
     $('#rep-playai').onclick = () => { Play.setupFrom(pathTo(f.tree, this.nodeId), f.color); switchView('play'); };
     $('#rep-ana').onclick = () => { Ana.loadPath(pathTo(f.tree, this.nodeId)); switchView('ana'); };
+    $('#rep-addnote').onclick = () => { this._noteOpen = this.nodeId; $('#rep-note').style.display = ''; $('#rep-addnote').style.display = 'none'; $('#rep-note').focus(); };
     if ($('#rep-note')) $('#rep-note').oninput = e => { f.tree.nodes[this.nodeId].note = e.target.value; Store.saveSoon(); this._treeOnly(); };
     this.engine = new EnginePanel($('#rep-eng'), { onPick: u => this.play(u), evalEl: $('#rep-eval'), board: this.board });
     this.engine.noArrow = () => true; // the board shows your file's moves instead of the engine's
@@ -1384,8 +1434,9 @@ const Rep = {
     const n = t.nodes[this.nodeId];
     this.refreshBoard(); this._treeOnly();
     const ta = $('#rep-note'); if (ta && document.activeElement !== ta) ta.value = n.note || '';
+    // ✎ the notes box shows when this move has a note (or you pressed Add note / turned it always-on in Settings)
+    if (ta) { const show = !!(n.note || Store.S.showNotes || this._noteOpen === n.id || document.activeElement === ta); ta.style.display = show ? '' : 'none'; $('#rep-addnote').style.display = show ? 'none' : ''; }
     $('#rep-auto-v').innerHTML = autoHtml(n);
-    $('#rep-prio').value = n.prio || ''; const ep = effPrio(t, n.id); $('#rep-prio-eff').textContent = !n.prio && ep !== 'normal' ? `(inherited: ${ep === 'must' ? 'Must know' : 'Rare'})` : '';
     const same = (repIndex().get(fenKey(n.fen)) || []).filter(h => !(h.file.id === f.id && h.node.id === n.id) && h.node.id !== 'root');
     $('#rep-trans').innerHTML = same.length && n.parent ? '↔ <b>Transposition</b> — this exact position is also in: ' + same.slice(0, 4).map((h, i) => `<a href="#" data-tr="${i}">${h.file.id === f.id ? 'this file' : esc(h.file.name)} (via ${esc(sanLine(h.file.tree, pathTo(h.file.tree, h.node.id).slice(1)).slice(-60))})</a>`).join(', ') : '';
     $$('[data-tr]', $('#rep-trans')).forEach(a => a.onclick = e => { e.preventDefault(); const h = same[+a.dataset.tr]; this.fileId = h.file.id; this.nodeId = h.node.id; this.renderAll(); });
@@ -1554,7 +1605,7 @@ function trackProgress(f, ok) {
 const DAY = 864e5; const BOX_INT = [0, 0.5, 2, 5, 12, 30, 75]; // days
 function userNodesOfLine(f, line, skip = 0) { return line.slice(skip + 1).filter(id => moverColor(f.tree, f.tree.nodes[id]) === f.color); }
 // line priority: set on a move, applies to everything after it (nearest flag wins)
-function effPrio(tree, id) { let n = tree.nodes[id]; while (n) { if (n.prio) return n.prio; n = n.parent ? tree.nodes[n.parent] : null; } return 'normal'; }
+function effPrio() { return 'normal'; } // line priority (Must know / Rare) was removed — every line is drilled the same
 const PRIO_W = { must: 3, normal: 1, rare: 0.3 };
 // 💤 Rest: a resting file stays in Repertoire and the Openings tree as normal, but is left out of drills and of what
 // counts as "your prep"; its review schedule is frozen and shifted forward by the rest time when it wakes up.
@@ -2080,7 +2131,7 @@ const Drill = {
   },
   async chainNext(e, fen) {
     const C = this.chain; if (!C || C.n >= 8) return false;
-    const def = await Practice.egBest(fen); if (!def || this.nb !== e) return false; // the defender's best reply
+    const def = await Practice.egDefend(fen); if (!def || this.nb !== e) return false; // the defender's (natural, forcing) reply
     const r = tryMove(fen, def); if (!r || new Chess(r.fen).isGameOver()) return false;
     const only = await this.onlyMove(r.fen, e.color); if (!only || this.nb !== e) return false;
     await sleep(350); this.board.set(r.fen, { from: def.slice(0, 2), to: def.slice(2, 4) }, false, true); Sound.forMove?.(fen, r.fen, { from: def.slice(0, 2), to: def.slice(2, 4) });
@@ -3168,7 +3219,7 @@ const Games = {
       const sg = Store.data.savedGames || [];
       if (!sg.length) sv.innerHTML = 'No saved games yet.';
       else {
-        let sh = `<div style="max-height:300px;overflow:auto"><table><tr><th>Date</th><th>Opponent</th><th>Res</th><th>Opening</th><th></th></tr>`;
+        let sh = `<div><table><tr><th>Date</th><th>Opponent</th><th>Res</th><th>Opening</th><th></th></tr>`;
         for (const g of sg) {
           sh += `<tr><td class="small">${g.end ? new Date(g.end).toLocaleDateString() : ''}</td><td><span class="pill ${g.my}">${g.my === 'w' ? 'W' : 'B'}</span> ${esc(this.oppName(g))}</td>
           <td style="font-weight:700">${g.res}</td><td class="small">${esc(openingFamily(g.opening).fam)}${g.review ? `<br><span class="small muted">📊 Reviewed ${new Date(g.review.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>` : ''}</td>
@@ -3431,7 +3482,7 @@ function fileSig(f) {
 // fingerprints of earlier published versions of each featured file (so copies people never edited can be updated)
 const FEAT_PREV = {"0":["1w5asvm.uj","xbiknx.wr","1pu5k1l.295","ltzuqb.2ax","1lraunr.yj"],"1":["1vr5h44.xy","c3m7rd.1l9"],"2":["lois9q.tv","xlp0gn.1ki"],"3":["latlv6.cc","16surfb.cc","1wsvvhd.uj","1hjrdzh.vf","6ovpdn.d8"],"4":["156zxu2.10u","1jtdw75.1q6","ohhyvw.2ho"],"5":["z763fa.ov","1lxdsea.1c4"],"6":["17cjins.px","4wyoxi.1nc"],"7":["iihacx.bv","871tz8.vd"],"8":["gy15b7.fb","1mmoxlu.112"],"9":["zl2dov.9y","1d0vf54.11l"],"10":["1vznx87.et","1jlnlj6.f1","1by9ht0.il","1tyyso4.10f"],"11":["hcik9c.fr","1265tdc.109"],"12":["om4wgx.d1","12hphf7.155"],"13":["wvsv3j.u9","10laqnm.1wi"],"14":["1o5ducc.1ml","1jri4k1.28e"],"15":["wcds7z.dn","ry19h9.rz"],"16":["1k5mmc7.1ta","yni4i8.2l2"]};
 // keep featured files up to date for people who already have them: replace unedited copies (drill progress kept), add newly published files
-const FEAT_AUTO_V = 3; // bump when the bundled featured auto-notes change
+const FEAT_AUTO_V = 4; // bump when the bundled featured auto-notes change
 function syncFeatured() {
   const D = Store.data; let upd = 0, add = 0;
   const mine = D.files.filter(f => f.featId != null);
@@ -4156,7 +4207,7 @@ function openSettings() {
       <span class="small muted">Board</span><select id="st-theme">${Object.entries(THEMES).map(([k, t]) => `<option value="${k}" ${S.theme === k ? 'selected' : ''}>${t.name}</option>`).join('')}</select>
       <span class="small muted">Pieces</span><select id="st-pcs">${Object.entries(PIECE_STYLES).map(([k, n]) => `<option value="${k}" ${S.pieces === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
     <label class="small"><input type="checkbox" id="st-sync" ${S.autoSync !== false ? 'checked' : ''}> Auto-sync new Chess.com games when the app opens</label>
-    <label class="small"><input type="checkbox" id="st-notes" ${S.showNotes ? 'checked' : ''}> Show the notes box in Repertoire (for writing your own notes)</label>
+    <label class="small"><input type="checkbox" id="st-notes" ${S.showNotes ? 'checked' : ''}> Always show the notes box in Repertoire (otherwise it opens with ✎ Add note, or on moves that have a note)</label>
     <h3 style="margin:16px 0 4px;font-size:13px;color:var(--muted)">ENGINE</h3>
     <label>Live analysis panel stops at depth (higher = more accurate, but keeps your computer busy longer)</label>
     <select id="st-ldep"><option value="18" ${S.liveDepth == 18 ? 'selected' : ''}>18 — lightest</option><option value="22" ${(S.liveDepth || 22) == 22 ? 'selected' : ''}>22 — recommended</option><option value="26" ${S.liveDepth == 26 ? 'selected' : ''}>26</option><option value="30" ${S.liveDepth == 30 ? 'selected' : ''}>30 — heavy</option></select>
@@ -4384,7 +4435,7 @@ function fullGame(g) {
 const clipCp = v => Math.max(-10000, Math.min(10000, Math.round(v))); // keeps mate scores (±9990) so missed mates can be told apart
 function gstat(g) {
   const S = (Store.data.gstats ||= {}); const x = S[g.id];
-  if (x && x.h === strHash(g.pgn) && (x.v >= 5 || x.fromReview)) return x; // v5: calibrated accuracy // v2 added only-move moments, v3 the stricter accuracy
+  if (x && x.h === strHash(g.pgn) && (x.v >= 6 || x.fromReview)) return x; // v6: stricter Brilliant (no follow-ups to an unsound offer) // v2 added only-move moments, v3 the stricter accuracy
   // a full Game Review saved on a ⭐ game counts too
   const sg = (Store.data.savedGames || []).find(y => y.id === g.id); const R = sg?.review;
   if (R?.v === 1 && R.cal === 2 && R.h === strHash(sg.pgn || '') && Array.isArray(R.moves) && R.moves.length) {
@@ -4418,7 +4469,7 @@ async function reviewForStats(g, depth, stop) {
     const L = ev[i - 1].lines || [], sg = x.col === 'w' ? 1 : -1;
     if (L.length >= 2) { const w1 = winPct(sg * evalCp(L[0])), w2 = winPct(sg * evalCp(L[1])); if (w1 >= 30 && w1 - w2 >= 20) { const wa = winPct(sg * evalCp(ev[i].line)); om.push([i, nodes[i].uci === ev[i - 1].best || wa >= w1 - 5 ? 1 : 0]); } }
   }
-  return { v: 5, h: strHash(g.pgn), d: depth, e0: clipCp(evalCp(ev[0].line)), m, mt, om };
+  return { v: 6, h: strHash(g.pgn), d: depth, e0: clipCp(evalCp(ev[0].line)), m, mt, om };
 }
 // ---- the numbers ----
 // opening of a game from its moves: the deepest position (up to move 20) that appears in the opening list.
@@ -4627,7 +4678,7 @@ const Insights = {
   running: false, depth: 12,
   init() {
     const card = (id, t, extra = '') => `<div class="card ins-card" id="${id}"><h3 class="ins-h">${t}<span class="sp"></span>${extra}</h3><div class="ins-b"></div></div>`;
-    const TABS = [['ov', '📊 Overview'], ['acc', '🎯 Accuracy'], ['tac', '🗡 Tactics'], ['op', '📖 Openings'], ['style', '⚔ Style'], ['mind', '🧠 Mindset']];
+    const TABS = [['ov', '📊 Overview'], ['acc', '🎯 Accuracy'], ['tac', '✨ Brilliants'], ['op', '📖 Openings'], ['style', '⚔ Style'], ['mind', '🧠 Mindset']];
     if (!TABS.some(t => t[0] === Store.S.insTab)) Store.S.insTab = 'ov';
     if (!Store.S.insTc) Store.S.insTc = Store.S.myTc || 'all';
     $('#v-ins').innerHTML = `<div class="side ins-side" style="max-width:1150px;flex:1 1 100%">
@@ -4641,11 +4692,11 @@ const Insights = {
         <div class="row small" id="ins-q" style="margin-top:4px"></div></div>
       <div class="gm-tabs" id="ins-tabs">${TABS.map(([k, t]) => `<button data-it="${k}">${t}</button>`).join('')}</div>
       <div class="ins-pane" data-ip="ov"><div class="card"><div id="ins-wdl"></div><div id="ins-sum" style="margin-top:8px"></div><div id="ins-chg"></div></div></div>
-      <div class="ins-pane" data-ip="acc">${card('ins-acc', '🎯 Accuracy')}${card('ins-mq', '♟ Move quality')}</div>
-      <div class="ins-pane" data-ip="tac">${card('ins-tac', '🗡 Tactics')}${card('ins-bril', '✨ Brilliants')}</div>
+      <div class="ins-pane split" data-ip="acc">${card('ins-acc', '🎯 Accuracy')}<div class="ins-col2">${card('ins-mq', '♟ Move quality')}${card('ins-tac', '🗡 Tactics')}</div></div>
+      <div class="ins-pane" data-ip="tac">${card('ins-bril', '✨ Brilliants')}</div>
       <div class="ins-pane" data-ip="op">${card('ins-op', '📖 Openings', '<button class="small" id="ins-gdrill" title="Drill the positions where your games left your files">🎯 Drill where I left prep</button>')}</div>
-      <div class="ins-pane" data-ip="style">${card('ins-style', '⚔ Style')}${card('ins-like', '🎭 You play most like…')}</div>
-      <div class="ins-pane" data-ip="mind">${card('ins-time', '⏱ Time management')}${card('ins-mind', '🧠 Mental game')}${card('ins-when', '📅 When you play best')}</div>
+      <div class="ins-pane split" data-ip="style">${card('ins-style', '⚔ Style')}${card('ins-like', '🎭 You play most like…')}</div>
+      <div class="ins-pane split" data-ip="mind">${card('ins-time', '⏱ Time management')}${card('ins-mind', '🧠 Mental game')}${card('ins-when', '📅 When you play best')}</div>
     </div>`;
     $$('[data-it]').forEach(b => b.onclick = () => this.tab(b.dataset.it));
     this.tab(Store.S.insTab, true);
@@ -4882,10 +4933,10 @@ const Insights = {
     el.innerHTML = `<div class="row small" style="gap:16px;margin-bottom:8px"><span><b>${B.length}</b> brilliant move${B.length === 1 ? '' : 's'}</span>
         <span>Per 1,000 moves: <b class="${rm >= rp ? "ins-good" : "ins-bad"}">${rm.toFixed(1)}</b> <span class="muted">(peers ${rp.toFixed(1)})</span></span>
         <span class="muted">${months.map(([m, n]) => `${new Date(m + '-15').toLocaleDateString(undefined, { month: 'short', year: '2-digit' })}: ${n}`).join(' · ')}</span></div>
-      <div class="bril-list">${B.slice(0, this._brilN || 12).map(b => `<div class="bril-it">${(() => { const r = tryMove(b.fen, b.uci); return miniBoardHtml(r ? r.fen : b.fen, b.col, { from: b.uci?.slice(0, 2), to: b.uci?.slice(2, 4), cls: 'brilliant' }); })()}<div class="small"><b>${Math.ceil(b.ply / 2)}${b.ply % 2 ? '.' : '…'} ${esc(b.san)}!!</b><br>vs ${esc(Games.oppName(b.g))}<br><span class="muted">${new Date(b.g.end).toLocaleDateString()}</span><br><button class="small" data-bopen="${esc(b.g.id)}" data-ply="${b.ply}">Open</button></div></div>`).join('')}</div>
-      ${B.length > (this._brilN || 12) ? '<button class="small" id="bril-more">Show more</button>' : ''}`;
+      <div class="bril-list">${(this._brilAll ? B : B.slice(0, 12)).map(b => `<div class="bril-it">${(() => { const r = tryMove(b.fen, b.uci); return miniBoardHtml(r ? r.fen : b.fen, b.col, { from: b.uci?.slice(0, 2), to: b.uci?.slice(2, 4), cls: 'brilliant' }); })()}<div class="small"><b>${Math.ceil(b.ply / 2)}${b.ply % 2 ? '.' : '…'} ${esc(b.san)}!!</b><br>vs ${esc(Games.oppName(b.g))}<br><span class="muted">${new Date(b.g.end).toLocaleDateString()}</span><br><button class="small" data-bopen="${esc(b.g.id)}" data-ply="${b.ply}">Open</button></div></div>`).join('')}</div>
+      ${!this._brilAll && B.length > 12 ? `<button class="small" id="bril-more">Show all ${B.length}</button>` : ''}`;
     $$('[data-bopen]', el).forEach(x => x.onclick = () => Games.openAt?.(x.dataset.bopen, +x.dataset.ply));
-    $('#bril-more') && ($('#bril-more').onclick = () => { this._brilN = (this._brilN || 12) + 12; this.renderBril(R); });
+    $('#bril-more') && ($('#bril-more').onclick = () => { this._brilAll = true; this.renderBril(R); });
   },
 
   // the 3 biggest improvements and 3 biggest drops vs the period before
@@ -5315,7 +5366,7 @@ const Practice = {
     }
     if (await this.egCheck()) return;
     await sleep(300); if (this.eg !== E) return;
-    const best = T?.moves?.[0]?.uci || (await ENG.eval.queue(this.fen, { depth: 18 })).best; if (this.eg !== E) return;
+    const best = await this.egDefend(this.fen); if (this.eg !== E) return;
     const f1 = this.fen; const r2 = tryMove(this.fen, best); if (!r2) { D.waiting = false; return; } this.fen = r2.fen; D.board.set(this.fen, { from: best.slice(0, 2), to: best.slice(2, 4) }); Sound.forMove?.(f1, this.fen, { from: best.slice(0, 2), to: best.slice(2, 4) }); E.plies++;
     if (await this.egCheck()) return;
     D.waiting = false;
@@ -5358,6 +5409,22 @@ const Practice = {
   async tb(fen) {
     if (!navigator.onLine || this._tbOff > Date.now()) return null;
     try { const r = await fetch('https://tablebase.lichess.ovh/standard?fen=' + encodeURIComponent(fen)); if (!r.ok) throw 0; return await r.json(); } catch (e) { this._tbOff = Date.now() + 60e3; return null; }
+  },
+  // the computer's reply when it is defending: among the moves that hold out just as well (same result),
+  // the most natural / forcing one — take what's offered, then checks — instead of the one that only delays
+  // mate the longest (e.g. after b6! it takes on b6, like a human would)
+  async egDefend(fen = this.fen) {
+    const t = await this.tb(fen);
+    const forcing = M => M.find(x => /x/.test(x.san || '')) || M.find(x => /\+/.test(x.san || '')) || M[0];
+    if (t?.moves?.length) {
+      const c0 = t.moves[0].category; const same = t.moves.filter(x => x.category === c0);
+      return forcing(same.map(x => ({ ...x, san: x.san || tryMove(fen, x.uci)?.san })))?.uci || t.moves[0].uci;
+    }
+    const r = await ENG.eval.queue(fen, { depth: 16, multipv: 4 }); if (!r?.lines?.length) return r?.best;
+    const sd = stm(fen) === 'w' ? 1 : -1; const w0 = winPct(sd * evalCp(r.lines[0]));
+    // replies whose result is no worse in practice: within 3% win chance, or both are lost anyway (< 3%)
+    const ok = r.lines.filter(l => { const w = winPct(sd * evalCp(l)); return w0 - w <= 3 || (w0 < 3 && w < 3); }).map(l => ({ uci: l.pv[0], san: tryMove(fen, l.pv[0])?.san || '' }));
+    return forcing(ok)?.uci || r.best;
   },
   async egBest(fen = this.fen) { const t = await this.tb(fen); if (t?.moves?.length) return t.moves[0].uci; return (await ENG.eval.queue(fen, { depth: 18 })).best; },
   onUser(uci) { if (this.mode === 'eg') return this.egMove(uci); return this.move(uci); },
@@ -5489,5 +5556,8 @@ paintUser(); Library.init(); Rep.init(); Drill.init(); Play.init(); Ana.init(); 
 for (const [id, key] of [['dr-side', 'drill'], ['pl-side', 'play']]) { const sd = document.getElementById(id); if (sd) { panelize(sd, key); watchHeight(sd); } }
 applyLook();
 Home.onShow();
-Store.loadGames().then(() => { setTimeout(() => GameMoves.warm(), 1500); if (!Store._idbHad && Store.data.games.length) Store.saveGames(); Store.save(); if (Cur === 'games') Games.render(); if (Cur === 'home') Home.onShow(); autoSync(); });
-window.__OL = { Notebook, filteredGames, isBanned, BanCheck, Practice, PrepNb, harvestPrep, ownPuzzles, EG_LEVELS, drillStats, GameMoves, reviewForStats, ecoMap, ecoOf, Insights, insightStats, LIBRARY, OPENINGS, fmtScore, moverColor, fenKey, weekSummary, isEndgame, harvestEndgames, endgameList, Sound, shortDate, userName, openingGroup, sacrificeInfo, hangLoss, seeGain, quiescentSac, offeredSac, pvEndFen, gameStatus, evalCp, winPct, pieceAtFen, PIECE_VAL, materialNet, legalMoveCount, tryMove, classifyGame, ENG, terminalEval, importPgnIntoTree, newTree, mainEnd, Scout, drillLines, twinOf, addChild, pathTo, indexGames, START, fileSig, featuredTree, syncFeatured, moveStatus, restore: restoreBackup, Chess, Games, Drill, ENG, Engine, Coach, Library, Builder, AutoNotes, Home, Sound, Store, Rep, Drill, Play, Ana, Games, switchView }; // for debugging
+// write the database right away when the tab is hidden or closed, so nothing waits on the timer
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && Store._bt) { clearTimeout(Store._bt); Store._bt = null; Store.saveBig(); } });
+addEventListener('pagehide', () => { if (Store._bt) { clearTimeout(Store._bt); Store._bt = null; Store.saveBig(); } });
+Store.loadBig().then(() => Store.loadGames()).then(() => { setTimeout(() => GameMoves.warm(), 1500); if (!Store._idbHad && Store.data.games.length) Store.saveGames(); Store.save(); if (Cur === 'games') Games.render(); if (Cur === 'home') Home.onShow(); autoSync(); });
+window.__OL = { FEATURED, Notebook, filteredGames, isBanned, BanCheck, Practice, PrepNb, harvestPrep, ownPuzzles, EG_LEVELS, drillStats, GameMoves, reviewForStats, ecoMap, ecoOf, Insights, insightStats, LIBRARY, OPENINGS, fmtScore, moverColor, fenKey, weekSummary, isEndgame, harvestEndgames, endgameList, Sound, shortDate, userName, openingGroup, sacrificeInfo, hangLoss, seeGain, quiescentSac, offeredSac, pvEndFen, gameStatus, evalCp, winPct, pieceAtFen, PIECE_VAL, materialNet, legalMoveCount, tryMove, classifyGame, ENG, terminalEval, importPgnIntoTree, newTree, mainEnd, Scout, drillLines, twinOf, addChild, pathTo, indexGames, START, fileSig, featuredTree, syncFeatured, moveStatus, restore: restoreBackup, Chess, Games, Drill, ENG, Engine, Coach, Library, Builder, AutoNotes, Home, Sound, Store, Rep, Drill, Play, Ana, Games, switchView }; // for debugging

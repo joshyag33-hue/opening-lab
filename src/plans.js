@@ -1,6 +1,12 @@
 // Opening plans shown with auto-notes: the main ideas for both sides, in brief.
 // Looked up by the auto-note name: full name → "Family: Variation" (before the first comma) → "Family". ECO codes are ignored.
 const PLANS = {
+  // ---------- added Dec 19 (new starters) ----------
+  "Ruy Lopez": "White pins pressure on the e5-pawn through the c6-knight and plays a slow build-up: c3, d4, h3 and the Nbd2–f1–g3 manoeuvre toward the kingside. Black holds e5 with …a6, …b5, …d6 and looks for …c5 or …d5 breaks (or the Marshall …d5 gambit).",
+  "Ruy Lopez: Berlin Defense": "Black counterattacks e4 with …Nf6. After 4.O-O Nxe4 Black gives the pawn back for easy development; in the endgame line (Bxc6, dxe5, Qxd8+) Black's king stays in the centre and the bishop pair makes up for the doubled c-pawns.",
+  "English Opening": "White controls d5 from the side with c4, usually with g3, Bg2 and Nc3 — a Sicilian with colours reversed and an extra tempo. Typical plans: Rb1 and the b4–b5 push on the queenside, or a later d4 or e4 to take the centre.",
+  "Nimzo-Indian Defense": "Black pins the c3-knight to stop e4 and is happy to give the bishop for the knight, leaving White doubled c-pawns. Black then fights for the light squares with …b6/…Ba6 or strikes the centre with …c5, …d5 and …e5; White plays for the bishop pair and the centre.",
+  "Réti Opening": "White develops with Nf3, g3 and c4 and attacks Black's centre from the side instead of occupying it. Black can hold d5 with …c6/…e6, or let it go with …dxc4 and win it back later.",
   // ---------- 1.e4 e5 ----------
   "King's Pawn Game": "Both sides fight for the centre with pawns and develop knights before bishops. White usually aims for Nf3 and d4; Black wants …Nc6 and a solid e5.",
   "King's Knight Opening": "White attacks e5 at once with Nf3. Black defends with …Nc6 (main lines), …d6 (Philidor) or counterattacks with …Nf6 (Petrov).",

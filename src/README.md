@@ -162,3 +162,17 @@ Live site: https://opening-lab-chess.netlify.app (Netlify auto-deploys whenever 
 - **Look in Analysis** (endgame trainer, notebook, Left my prep, puzzles, Convert the win): best move as main line, your move as side line, ↩ Back to drill.
 - **Endgame trainer:** keeps going while only one move holds the result (tablebase when online, else engine), up to 8 moves.
 - **Speed:** loading bar the moment a tab is pressed; background review steps aside for 2.5 s after any click; game reading, practice harvesting and opening names happen in the background (Drill first open 3 s → <0.1 s with 360 games).
+
+## Dec 18 changes (offline build only — not uploaded)
+- **Storage:** localStorage keeps only files/settings/progress; Insights stats, puzzles, practice lists, saved reviews and opponent checks live in IndexedDB (moved automatically on first open). A copy of the small part is also kept in IndexedDB, so a full localStorage never loses a save; the warning now explains that.
+- **Brilliant:** a Brilliant book move stays Brilliant. Leaving a piece en prise that you already offered with an unsound move (and the opponent hasn't taken) is no longer a new Brilliant (e.g. 9.Nb5? a6 10.d5, 11.Bf4, 14.Qxe5). Insights stats v6 (re-review).
+- **Endgames:** the computer defends naturally — among equally good replies it captures / checks first instead of only delaying mate (after b6! it takes on b6).
+- **Insights:** Accuracy, Tactics, Style and Mindset tabs show their cards side by side.
+
+## Dec 19 changes
+- **Featured** from the 12-19 backup: Mangarini (trimmed), hyperaccelerated dragon (+16 moves), old Benoni (lines changed), "vienna sidelines" renamed "vienna sidelines (bc5, d6)" (same slot, so unedited copies update), new: Sicillian sidelins (Nc3, Bc4, D4) and Reti. Auto-notes for new moves (FEAT_AUTO_V 4).
+- **Starters:** Caro-Kann, Scotch and French Advance removed (covered by featured files); added Ruy Lopez and English (White), Nimzo-Indian and Berlin (Black) — every repertoire move checked with Stockfish, auto-notes + plans + engine lines.
+- **Insights:** Tactics tab → ✨ Brilliants tab ("Show all"); the tactics card moved into Accuracy next to Move quality.
+- **Saved games** list uses the whole page (no inner scroll box).
+- **✎ Add note** button in Repertoire (the notes box opens on demand, or by itself on moves that have a note).
+- **Line priority** (Must know / Rare) removed — every line is drilled the same.
