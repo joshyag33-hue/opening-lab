@@ -103,13 +103,26 @@ async function lichessCallback() {
 
 // ---------- storage ----------
 const DEFAULT_SETTINGS = { lichessToken: '', chesscomUser: '', explorerDb: 'lichess', myTc: 'all', myPeriod: 'all', myColor: 'both', ratings: [1600, 1800, 2000, 2200, 2500], speeds: ['blitz', 'rapid', 'classical'], depth: 'normal', liveDepth: 22, months: 3, showExplorer: true, showEngine: true };
+// 💾 Saved files leave out each move's position (FEN) and SAN — about a third of the size — and get them back
+// by replaying the moves when the app opens. Positions in memory are unchanged.
+function compactFiles(F) {
+  return (F || []).map(f => { if (!f?.tree?.nodes) return f; const nodes = {}; for (const [id, n] of Object.entries(f.tree.nodes)) { if (id === 'root' || !n.uci) { nodes[id] = n; continue; } const { fen, san, ...rest } = n; nodes[id] = { ...rest, z: 1 }; } return { ...f, tree: { ...f.tree, nodes } }; });
+}
+function inflateFiles(F) {
+  for (const f of F || []) {
+    const N = f?.tree?.nodes; if (!N) continue; if (!Object.values(N).some(n => n.z)) continue;
+    const walk = id => { const n = N[id]; for (const c of n.children || []) { const k = N[c]; if (!k) continue; if (k.z) { const m = tryMove(n.fen, k.uci); if (m) { k.fen = m.fen; k.san = m.san; } delete k.z; } walk(c); } };
+    try { walk('root'); } catch (e) { }
+  }
+  return F;
+}
 const Store = {
   key: 'openingLab.v1', data: null, ver: 0,
   load() {
     try { this.data = JSON.parse(localStorage.getItem(this.key) || 'null'); } catch (e) { this.data = null; }
     if (!this.data) this.data = { files: [], settings: {}, games: [] };
     this.data.settings = { ...DEFAULT_SETTINGS, ...this.data.settings };
-    this.data.files ||= []; this.data.games ||= []; this.data.savedGames ||= []; this.data.dismissedPrep ||= [];
+    this.data.files ||= []; inflateFiles(this.data.files); this.data.games ||= []; this.data.savedGames ||= []; this.data.dismissedPrep ||= [];
   },
   // games live in IndexedDB (much larger quota than localStorage)
   idb() { return this._db ||= new Promise((res, rej) => { try { const r = indexedDB.open('openingLab', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }); },
@@ -128,7 +141,7 @@ const Store = {
   // checks) lives in IndexedDB like the games do. A copy of the small part goes to IndexedDB too, so even a
   // full localStorage never loses a save.
   BIG: ['gstats', 'puzCache', 'puzSeen', 'puzOwn', 'puzStats', 'oppSt', 'notebook', 'prepnb', 'egc', 'savedGames'],
-  slim() { const o = { ...this.data, games: [], savedAt: Date.now() }; for (const k of this.BIG) delete o[k]; return o; },
+  slim() { const o = { ...this.data, games: [], savedAt: Date.now(), files: compactFiles(this.data.files) }; for (const k of this.BIG) delete o[k]; return o; },
   async idbPut(pairs) { const db = await this.idb(); await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); const st = t.objectStore('kv'); for (const [k, v] of pairs) st.put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); }); },
   async idbGet(keys) { const db = await this.idb(); return new Promise((res, rej) => { const t = db.transaction('kv'); const st = t.objectStore('kv'); const out = {}; for (const k of keys) { const q = st.get(k); q.onsuccess = () => { out[k] = q.result; }; } t.oncomplete = () => res(out); t.onerror = () => rej(t.error); }); },
   save() {
@@ -149,7 +162,7 @@ const Store = {
       const r = await this.idbGet(['slim', ...this.BIG.map(k => 'big:' + k)]);
       // the small part: use the database copy if it is newer (localStorage was full)
       const ls = this.data.savedAt || 0;
-      if (r.slim && (r.slim.savedAt || 0) > ls + 1000) { const keep = {}; for (const k of this.BIG) keep[k] = this.data[k]; Object.assign(this.data, r.slim, keep); this.data.settings = { ...DEFAULT_SETTINGS, ...this.data.settings }; }
+      if (r.slim && (r.slim.savedAt || 0) > ls + 1000) { const keep = {}; for (const k of this.BIG) keep[k] = this.data[k]; inflateFiles(r.slim.files || []); Object.assign(this.data, r.slim, keep); this.data.settings = { ...DEFAULT_SETTINGS, ...this.data.settings }; }
       for (const k of this.BIG) { const v = r['big:' + k]; if (v !== undefined && v !== null) this.data[k] = v; }
     } catch (e) { }
     this.data.savedGames ||= [];
@@ -492,7 +505,7 @@ function packReview(R, pgn) {
     const x = R.info.get(R.nodes[i].id);
     moves.push({ c: x?.cls || 'good', a: x ? Math.round(x.acc) : 100, k: x?.accSkip ? 1 : undefined, b: R.ev[i - 1].best || null, s: x?.bestSan || null, e: [miniLine(R.ev[i - 1].line), miniLine(R.ev[i].line)] });
   }
-  return { v: 1, cal: 2, depth: R.depth || 18, date: new Date().toISOString(), h: strHash(pgn || ''), n: R.ev.length - 1, names: R.names, moves };
+  return { v: 1, cal: 3, depth: R.depth || 18, date: new Date().toISOString(), h: strHash(pgn || ''), n: R.ev.length - 1, names: R.names, moves };
 }
 // Move classifications — SINGLE source of truth for icon + colour.
 // Chess.com set (unicode glyphs + colours only; no Chess.com image assets).
@@ -703,9 +716,10 @@ function offeredSac(fenBefore, fenAfter, movedTo, color) {
 // same, vs 73% with the flat curve): stricter in balanced positions, more forgiving once a game is decided.
 // Brilliant / Great / Miss and accuracy keep using winPct — the Brilliant results must not change.
 const LABEL_K = 0.0085;
-// game accuracy = average of the move accuracies, spread out around 80 (×1.4) so clean games score higher and rough
-// games lower, softened above 95 — fitted on 7 Chess.com Game Reviews (14 sides): ≈ +1.7 above Chess.com on average
-function accStretch(m) { if (m == null || isNaN(m)) return m; let x = 80 + (m - 80) * 1.4; if (x > 95) x = 95 + (x - 95) * 0.6; return Math.max(0, Math.min(100, x)); }
+// game accuracy = average of the move accuracies, spread out around 85 (×1.2) so clean games score higher and rough
+// games lower, softened above 95 — refitted Dec 22 on 132 sides of Chess.com event games (club to GM level) plus
+// 14 sides of the owner's own reviews: ≈ +2.6 / +0.8 above Chess.com (was +4.9 / +2.0) — slightly above, never below on average
+function accStretch(m) { if (m == null || isNaN(m)) return m; let x = 85 + (m - 85) * 1.2; if (x > 95) x = 95 + (x - 95) * 0.6; return Math.max(0, Math.min(100, x)); }
 const LABEL_K_ = LABEL_K;
 const winPctL = cp => 50 + 50 * (2 / (1 + Math.exp(-LABEL_K * Math.max(-2000, Math.min(2000, cp)))) - 1);
 function classify(beforeCp, afterCp, color, played, best, opts = {}) {
@@ -716,7 +730,9 @@ function classify(beforeCp, afterCp, color, played, best, opts = {}) {
   if (opts.brilliant) return { cls: 'brilliant', drop };
   if (opts.great) return { cls: 'great', drop };
   if (played === best || opts.mateBest) return { cls: 'best', drop };
-  const cls = dropL < 2 ? 'excellent' : dropL < 5 ? 'good' : dropL < 10 ? 'inaccuracy' : dropL < 20 ? 'mistake' : 'blunder';
+  // Mistake ≥ 12 and Blunder ≥ 30 (were 10 / 20): fitted on Chess.com's labels in 80 event games rated ~1500–2100
+  // plus 41 Speed Chess Championship games — the old cut-offs called many Chess.com Mistakes Blunders (31 vs 9).
+  const cls = dropL < 2 ? 'excellent' : dropL < 5 ? 'good' : dropL < 12 ? 'inaccuracy' : dropL < 30 ? 'mistake' : 'blunder';
   return { cls, drop };
 }
 // Rate every move of a reviewed game (pure: nodes = path of tree nodes, ev = engine evals per ply,
@@ -784,7 +800,11 @@ function classifyGame(nodes, ev, book) {
     // Every sacrifice that qualifies is Brilliant — including each rook check in a perpetual (owner's choice).
     const isBrilliant = isSac &&
       (hadMate ? topOrMate : (topOrMate || wb - wa <= 6)) && wa >= 45 &&
-      (w2nd == null || w2nd < 97 || (afterMate != null && afterMate > 0));
+      (w2nd == null || w2nd < 97 || (afterMate != null && afterMate > 0)) &&
+      // the sacrifice must matter: the next-best move is clearly worse (≥ 2% win chance), or the piece left hanging is
+      // worth more than what you lose in the end. Fitted on Chess.com's labels in 80 event games (~1800): false
+      // Brilliants 19 → 9 with the same 19 of 22 real ones found; 83 of 100 real Chess.com Brilliants still found.
+      (mateBest || w2nd == null || wb - w2nd >= 2 || sac.hang > sac.loss);
     // Draw sacrifice (!!): the other Brilliant. You are losing, you
     // offer a piece, and taking it is an immediate draw (stalemate) —
     // so the opponent declines it in the engine PV and the PV shows no
@@ -813,17 +833,22 @@ function classifyGame(nodes, ev, book) {
     const wasMated = bestMate != null && bestMate < 0;
     if (allowsMate && !wasMated && wb >= 5 && legalCount > 1 && ['best', 'excellent', 'good', 'inaccuracy', 'mistake'].includes(cls)) cls = wb >= 20 ? 'blunder' : 'mistake';
     if (book.has(node.id) && cpLoss <= 30 && wb - wa < 3 && !['inaccuracy', 'mistake', 'blunder', 'brilliant'].includes(cls)) cls = 'book'; // a Brilliant book move stays Brilliant
-    // Miss: the opponent just erred and you didn't punish it — you had
-    // a winning position (wb >= 60) and let it slip below 60 without
-    // losing material for it (a material loss stays a Mistake/Blunder).
-    else if (['inaccuracy', 'mistake'].includes(cls) && ['mistake', 'blunder'].includes(prevCls) && wb >= 60 && wa < 60) cls = 'miss';
+    // Miss (fitted on Chess.com's own labels, 41 Speed Chess Championship games): the opponent's last move was an
+    // error (Mistake/Blunder/Miss) and instead of punishing it you gave the chance back — that is a Miss, whatever
+    // its size, unless your move lets yourself be mated (that stays a Blunder). Chess.com agreement on
+    // Mistake/Miss/Blunder: 50 → 73 of 166.
+    else if (['inaccuracy', 'mistake', 'blunder'].includes(cls) && ['mistake', 'blunder', 'miss'].includes(prevCls) && !(allowsMate && !wasMated)) cls = 'miss';
     // per-move accuracy from the win% lost (Lichess curve made stricter to sit closer to Chess.com: 0.04354 -> 0.052, no +1 bonus)
     // accuracy (calibrated on Chess.com reviews): per-move curve 0.08; a harmless move in an already-decided position
     // (either side ≥ 90% win chance, losing < 5) doesn't count toward the game's accuracy (accSkip)
     const acc = cls === 'book' ? 100 : Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.08 * Math.max(0, wb - wa)) - 3.1669));
     const accSkip = cls !== 'book' && (wb >= 90 || wb <= 10) && wb - wa < 5;
     const bestSan = ev[i - 1].best ? tryMove(nodes[i - 1].fen, ev[i - 1].best)?.san : null;
-    info.set(node.id, { cls, col, acc, accSkip, before: ev[i - 1].line, after: ev[i].line, best: ev[i - 1].best, bestSan, fenB: nodes[i - 1].fen, ply: i });
+    // f: the inputs behind the label (used to calibrate against Chess.com; not shown anywhere)
+    let pvMat = null; try { pvMat = materialNet(pvEndFen(nodes[i].fen, pvAfter), col) - materialNet(nodes[i - 1].fen, col); } catch (e) { }
+    const w2 = secondLine ? winPct(s * evalCp(secondLine)) : null; const w3 = ev[i - 1].lines?.[2] ? winPct(s * evalCp(ev[i - 1].lines[2])) : null;
+    const f = { wb, wa, w2, w3, gapCp, top: node.uci === ev[i - 1].best, mateBest, hadMate, legal: legalCount, sacLoss: sac.loss, sacHang: sac.hang, stale, evasion, isSac, pvMat, prevCls, capture: /x/.test(node.san || '') };
+    info.set(node.id, { cls, col, acc, accSkip, f, before: ev[i - 1].line, after: ev[i].line, best: ev[i - 1].best, bestSan, fenB: nodes[i - 1].fen, ply: i });
     // Move list shows the icon for EVERY class now (was: bad moves only,
     // and Miss showed '?' instead of '✗'). renderTree reads CLS via ann.
     ann[node.id] = { cls, sym: CLS[cls]?.sym || '' };
@@ -2682,7 +2707,7 @@ const Ana = {
       const m = R.moves[i - 1]; const node = nodes[i];
       const col = stm(nodes[i - 1].fen);
       let cls = m.c, acc = m.a, accSkip = !!m.k;
-      if (R.cal !== 2) {
+      if (R.cal !== 3) {
         // saved before the Chess.com calibration: re-score from the saved evals (Brilliant/Great/Book/Best/Miss kept as saved)
         const bC = evalCp(ev[i - 1].line), aC = evalCp(ev[i].line), sg = col === 'w' ? 1 : -1, wb = winPct(sg * bC), wa = winPct(sg * aC);
         if (!['brilliant', 'great', 'book', 'best', 'miss'].includes(cls)) cls = classify(bC, aC, col, node.uci, m.b).cls;
@@ -3482,7 +3507,7 @@ function fileSig(f) {
 // fingerprints of earlier published versions of each featured file (so copies people never edited can be updated)
 const FEAT_PREV = {"0":["1w5asvm.uj","xbiknx.wr","1pu5k1l.295","ltzuqb.2ax","1lraunr.yj"],"1":["1vr5h44.xy","c3m7rd.1l9"],"2":["lois9q.tv","xlp0gn.1ki"],"3":["latlv6.cc","16surfb.cc","1wsvvhd.uj","1hjrdzh.vf","6ovpdn.d8"],"4":["156zxu2.10u","1jtdw75.1q6","ohhyvw.2ho"],"5":["z763fa.ov","1lxdsea.1c4"],"6":["17cjins.px","4wyoxi.1nc"],"7":["iihacx.bv","871tz8.vd"],"8":["gy15b7.fb","1mmoxlu.112"],"9":["zl2dov.9y","1d0vf54.11l"],"10":["1vznx87.et","1jlnlj6.f1","1by9ht0.il","1tyyso4.10f"],"11":["hcik9c.fr","1265tdc.109"],"12":["om4wgx.d1","12hphf7.155"],"13":["wvsv3j.u9","10laqnm.1wi"],"14":["1o5ducc.1ml","1jri4k1.28e"],"15":["wcds7z.dn","ry19h9.rz"],"16":["1k5mmc7.1ta","yni4i8.2l2"]};
 // keep featured files up to date for people who already have them: replace unedited copies (drill progress kept), add newly published files
-const FEAT_AUTO_V = 4; // bump when the bundled featured auto-notes change
+const FEAT_AUTO_V = 5; // bump when the bundled featured auto-notes change
 function syncFeatured() {
   const D = Store.data; let upd = 0, add = 0;
   const mine = D.files.filter(f => f.featId != null);
@@ -4435,13 +4460,13 @@ function fullGame(g) {
 const clipCp = v => Math.max(-10000, Math.min(10000, Math.round(v))); // keeps mate scores (±9990) so missed mates can be told apart
 function gstat(g) {
   const S = (Store.data.gstats ||= {}); const x = S[g.id];
-  if (x && x.h === strHash(g.pgn) && (x.v >= 6 || x.fromReview)) return x; // v6: stricter Brilliant (no follow-ups to an unsound offer) // v2 added only-move moments, v3 the stricter accuracy
+  if (x && x.h === strHash(g.pgn) && (x.v >= 8 || (x.fromReview && x.cal === 3))) return x; // v8: Dec 22 calibration (Mistake/Blunder cut-offs, Brilliant gap, accuracy) // v6: stricter Brilliant (no follow-ups to an unsound offer) // v2 added only-move moments, v3 the stricter accuracy
   // a full Game Review saved on a ⭐ game counts too
   const sg = (Store.data.savedGames || []).find(y => y.id === g.id); const R = sg?.review;
-  if (R?.v === 1 && R.cal === 2 && R.h === strHash(sg.pgn || '') && Array.isArray(R.moves) && R.moves.length) {
+  if (R?.v === 1 && R.cal === 3 && R.h === strHash(sg.pgn || '') && Array.isArray(R.moves) && R.moves.length) {
     const m = R.moves.map(v => { const a = [CLS_KEYS.indexOf(v.c), v.k ? null : v.a, clipCp(evalCp(v.e?.[1]))]; if (v.b && ['mistake', 'blunder', 'miss'].includes(v.c)) a.push(v.b, v.s || ''); return a; });
     const mt = []; R.moves.forEach((v, i) => { const l = v.e?.[0]; if (l?.mate != null && (i % 2 === 0 ? l.mate > 0 : l.mate < 0)) mt.push(i + 1); });
-    return { h: strHash(g.pgn), d: R.depth || 18, e0: clipCp(evalCp(R.moves[0]?.e?.[0])), m, mt, fromReview: true };
+    return { h: strHash(g.pgn), d: R.depth || 18, e0: clipCp(evalCp(R.moves[0]?.e?.[0])), m, mt, fromReview: true, cal: 3 };
   }
   return null;
 }
@@ -4469,7 +4494,7 @@ async function reviewForStats(g, depth, stop) {
     const L = ev[i - 1].lines || [], sg = x.col === 'w' ? 1 : -1;
     if (L.length >= 2) { const w1 = winPct(sg * evalCp(L[0])), w2 = winPct(sg * evalCp(L[1])); if (w1 >= 30 && w1 - w2 >= 20) { const wa = winPct(sg * evalCp(ev[i].line)); om.push([i, nodes[i].uci === ev[i - 1].best || wa >= w1 - 5 ? 1 : 0]); } }
   }
-  return { v: 6, h: strHash(g.pgn), d: depth, e0: clipCp(evalCp(ev[0].line)), m, mt, om };
+  return { v: 8, h: strHash(g.pgn), d: depth, e0: clipCp(evalCp(ev[0].line)), m, mt, om };
 }
 // ---- the numbers ----
 // opening of a game from its moves: the deepest position (up to move 20) that appears in the opening list.
@@ -5559,5 +5584,6 @@ Home.onShow();
 // write the database right away when the tab is hidden or closed, so nothing waits on the timer
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && Store._bt) { clearTimeout(Store._bt); Store._bt = null; Store.saveBig(); } });
 addEventListener('pagehide', () => { if (Store._bt) { clearTimeout(Store._bt); Store._bt = null; Store.saveBig(); } });
+try { navigator.storage?.persist?.(); } catch (e) { }
 Store.loadBig().then(() => Store.loadGames()).then(() => { setTimeout(() => GameMoves.warm(), 1500); if (!Store._idbHad && Store.data.games.length) Store.saveGames(); Store.save(); if (Cur === 'games') Games.render(); if (Cur === 'home') Home.onShow(); autoSync(); });
 window.__OL = { FEATURED, Notebook, filteredGames, isBanned, BanCheck, Practice, PrepNb, harvestPrep, ownPuzzles, EG_LEVELS, drillStats, GameMoves, reviewForStats, ecoMap, ecoOf, Insights, insightStats, LIBRARY, OPENINGS, fmtScore, moverColor, fenKey, weekSummary, isEndgame, harvestEndgames, endgameList, Sound, shortDate, userName, openingGroup, sacrificeInfo, hangLoss, seeGain, quiescentSac, offeredSac, pvEndFen, gameStatus, evalCp, winPct, pieceAtFen, PIECE_VAL, materialNet, legalMoveCount, tryMove, classifyGame, ENG, terminalEval, importPgnIntoTree, newTree, mainEnd, Scout, drillLines, twinOf, addChild, pathTo, indexGames, START, fileSig, featuredTree, syncFeatured, moveStatus, restore: restoreBackup, Chess, Games, Drill, ENG, Engine, Coach, Library, Builder, AutoNotes, Home, Sound, Store, Rep, Drill, Play, Ana, Games, switchView }; // for debugging

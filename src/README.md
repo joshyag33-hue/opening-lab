@@ -176,3 +176,17 @@ Live site: https://opening-lab-chess.netlify.app (Netlify auto-deploys whenever 
 - **Saved games** list uses the whole page (no inner scroll box).
 - **✎ Add note** button in Repertoire (the notes box opens on demand, or by itself on moves that have a note).
 - **Line priority** (Must know / Rare) removed — every line is drilled the same.
+
+## Dec 21
+- **Miss** re-fitted on Chess.com's own labels from 41 Speed Chess Championship games: when the opponent's last move was a Mistake/Blunder/Miss and you don't punish it, the move is a Miss (unless it lets you get mated). Agreement with Chess.com on Mistake/Miss/Blunder 50 → 73 of 166. Insights stats v7.
+- Classification now keeps its inputs per move (`info.f`) for calibration; nothing visible changes.
+- Brilliant / Great / accuracy left as they were: the SCC data (2700+ players, bullet/blitz) disagrees with the 100-game Brilliant benchmark from amateur games, which points to Chess.com adjusting by rating.
+- Saved repertoire files are stored compactly (positions rebuilt on load) and the app asks the browser for persistent storage — less chance of "browser storage full".
+- Featured files updated from the Dec 21 backup (Caro-Kann refutation 299 moves, Scandinavian refutation 88, Sicilian sidelines 80).
+
+## Dec 22 — calibrated on Chess.com's own labels
+Data: 80 games with Chess.com labels and accuracy from public events with club players (Groningen Open B, Sitges B — ratings ~1500–2100), plus the 41 Speed Chess Championship games and 7 of the owner's own reviews.
+- **Brilliant** also needs the sacrifice to matter: the next-best move is ≥ 2% win chance worse, or the piece left hanging is worth more than what you lose in the end (mates always count). False Brilliants 19 → 9; real ones found unchanged (19 of 22); 83 of 100 benchmark Brilliants still found (was 90).
+- **Mistake / Blunder** cut-offs 10/20 → 12/30. Chess.com Mistakes we called Blunders 31 → 9; moves we flagged that Chess.com left clean 84 → 37.
+- **Accuracy** stretch 80 ×1.4 → 85 ×1.2: event games +4.9 → +2.6 above Chess.com, own games +2.0 → +0.8 (stays slightly above, never below on average).
+- Great unchanged (no rule tested did better). Insights stats v8 and saved reviews cal 3 — old ones are re-scored.
