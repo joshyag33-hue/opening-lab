@@ -4654,6 +4654,29 @@ class Engine {
 const ENG = { _live: null, _eval: null, _play: null,
   get live() { return this._live ||= new Engine(); }, get eval() { return this._eval ||= new Engine(); }, get play() { return this._play ||= new Engine(); } };
 function engines() { }
+// Review pool (Dec 22): several engines check different positions of a game at the same time — Game Review and the
+// Insights background review take about a third of the time. Up to 4 engines on a computer (1 core kept free), 2 on phones.
+const REV_POOL_N = (() => { const c = navigator.hardwareConcurrency || 2; const phone = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || ''); return Math.max(1, Math.min(phone ? 2 : 4, c - 1)); })();
+const RevPool = {
+  list: [],
+  get engines() { while (this.list.length < REV_POOL_N) this.list.push(this.list.length ? new Engine() : ENG.eval); return this.list; },
+  // evaluate every position (MultiPV 2: the best and second-best lines are all the move labels need);
+  // onDone(count) after each one; stop() → resolves early with what is done (missing entries left out)
+  async evalAll(fens, o, onDone = () => { }, stop = () => false) {
+    const out = new Array(fens.length); let next = 0, done = 0;
+    const order = fens.map((f, i) => i).filter(i => { const t = terminalEval(fens[i]); if (t) { out[i] = { best: null, line: t, lines: [t] }; done++; return false; } return true; });
+    onDone(done);
+    const worker = async E => {
+      while (next < order.length && !stop()) {
+        const i = order[next++];
+        const r = await E.queue(fens[i], o); if (!r) continue;
+        out[i] = { best: r.best, line: r.lines[0], lines: r.lines }; onDone(++done);
+      }
+    };
+    await Promise.all(this.engines.map(worker));
+    return out;
+  },
+};
 
 const scoreCp = l => l == null ? 0 : (l.mate != null ? (l.mate > 0 ? 10000 - l.mate * 10 : (l.mate < 0 ? -10000 - l.mate * 10 : 0)) : l.cp);
 const fmtScore = l => { if (!l) return '…'; if (l.mate != null) return (l.mate > 0 ? '#' : '#-') + Math.abs(l.mate); const v = l.cp / 100; return (v > 0 ? '+' : '') + v.toFixed(2); };
@@ -5006,12 +5029,18 @@ function classifyGame(nodes, ev, book) {
     const allowsMate = afterMate != null && afterMate < 0 || (ev[i].line?.forced != null && s * ev[i].line.forced < 0);
     const wasMated = bestMate != null && bestMate < 0;
     if (allowsMate && !wasMated && wb >= 5 && legalCount > 1 && ['best', 'excellent', 'good', 'inaccuracy', 'mistake'].includes(cls)) cls = wb >= 20 ? 'blunder' : 'mistake';
-    if (book.has(node.id) && cpLoss <= 30 && wb - wa < 3 && !['inaccuracy', 'mistake', 'blunder', 'brilliant'].includes(cls)) cls = 'book'; // a Brilliant book move stays Brilliant
+    // Book (Dec 22: up to 50cp / 5% instead of 30cp / 3%, Inaccuracies included — theory moves wobble that much at review
+    // depth); a Brilliant book move stays Brilliant, a real Mistake in a book line is still a Mistake
+    if (book.has(node.id) && cpLoss <= 50 && wb - wa < 5 && !['mistake', 'blunder', 'brilliant', 'miss'].includes(cls)) cls = 'book';
+    // the first 10 moves, level position (within ±1.5): losing a little (≤ 40cp) is Good, not an Inaccuracy
+    else if (cls === 'inaccuracy' && i <= 20 && Math.abs(b) <= 150 && cpLoss <= 40) cls = 'good';
     // Miss (fitted on Chess.com's own labels, 41 Speed Chess Championship games): the opponent's last move was an
     // error (Mistake/Blunder/Miss) and instead of punishing it you gave the chance back — that is a Miss, whatever
     // its size, unless your move lets yourself be mated (that stays a Blunder). Chess.com agreement on
     // Mistake/Miss/Blunder: 50 → 73 of 166.
-    else if (['inaccuracy', 'mistake', 'blunder'].includes(cls) && ['mistake', 'blunder', 'miss'].includes(prevCls) && !(allowsMate && !wasMated)) cls = 'miss';
+    // Dec 22: only when you give back a real amount (≥ 10% on the label curve) — a small slip after their error stays an
+    // Inaccuracy (80 club games: 22 false Misses gone, 5 real ones lost)
+    else if (['inaccuracy', 'mistake', 'blunder'].includes(cls) && ['mistake', 'blunder', 'miss'].includes(prevCls) && !(allowsMate && !wasMated) && winPctL(s * b) - winPctL(s * a) >= 10) cls = 'miss';
     // per-move accuracy from the win% lost (Lichess curve made stricter to sit closer to Chess.com: 0.04354 -> 0.052, no +1 bonus)
     // accuracy (calibrated on Chess.com reviews): per-move curve 0.08; a harmless move in an already-decided position
     // (either side ≥ 90% win chance, losing < 5) doesn't count toward the game's accuracy (accSkip)
@@ -6827,23 +6856,22 @@ const Ana = {
     const nodes = ml.slice(0, Math.min(ml.length, scope + 1));
     const ev = []; const rep = $('#an-report');
     $('#an-review').textContent = '■ Stop review';
-    // book moves: in your files, or common in the Lichess database (checked until the first non-book move)
+    // book moves: in your files, on a named opening line, or common in the Lichess database (checked until the first non-book move)
     const book = new Set(); let inBook = true;
     for (let i = 1; i < nodes.length && inBook && i <= 30 && this.reviewing; i++) {
       const prevFen = nodes[i - 1].fen, n = nodes[i];
-      if (repMovesAt(prevFen, null).moves.some(m => m.uci === n.uci)) { book.add(n.id); continue; }
+      if (repMovesAt(prevFen, null).moves.some(m => m.uci === n.uci) || isEcoBook(n.fen)) { book.add(n.id); continue; }
       if (!Store.S.lichessToken) { inBook = false; break; }
       rep.innerHTML = `<div class="small muted"><span class="spin"></span> Checking opening book… move ${Math.ceil(i / 2)}</div>`;
       try { const j = await explorerFetch(prevFen, 'lichess'); const tot = j.white + j.draws + j.black; const m = j.moves.find(x => x.san === n.san); const k = m ? m.white + m.draws + m.black : 0; if (k >= BOOK_MIN_GAMES && k / Math.max(1, tot) >= BOOK_MIN_SHARE) book.add(n.id); else inBook = false; await sleep(200); } catch (e) { inBook = false; }
     }
-    for (let i = 0; i < nodes.length && this.reviewing; i++) {
-      rep.innerHTML = `<div class="small muted"><span class="spin"></span> Game Review… move ${Math.ceil(i / 2)} of ${Math.ceil((nodes.length - 1) / 2)}</div><div class="prog" style="margin-top:6px"><div style="width:${Math.round(i / nodes.length * 100)}%"></div></div>`;
-      const term = terminalEval(nodes[i].fen);
-      if (term) ev[i] = { best: null, line: term, lines: [term] };
-      // MultiPV 3: the 2nd-best line is needed for Great (only good move)
-      // and Brilliant (best/near-best + sacrifice) — single-PV can't tell.
-      else { const r = await ENG.eval.queue(nodes[i].fen, { depth, multipv: 3 }); ev[i] = { best: r.best, line: r.lines[0], lines: r.lines }; }
-    }
+    const _prog = i => {
+      rep.innerHTML = `<div class="small muted"><span class="spin"></span> Game Review… ${Math.ceil(i / 2)} of ${Math.ceil((nodes.length - 1) / 2)} moves checked</div><div class="prog" style="margin-top:6px"><div style="width:${Math.round(i / nodes.length * 100)}%"></div></div>`;
+    };
+    // MultiPV 2: the 2nd-best line is needed for Great (only good move) and Brilliant — single-PV can't tell.
+    // The positions are shared out over the review pool; a stopped review keeps the moves checked so far, in order.
+    const got = await RevPool.evalAll(nodes.map(n => n.fen), { depth, multipv: 2 }, _prog, () => !this.reviewing);
+    for (let i = 0; i < nodes.length; i++) { if (!got[i]) break; ev[i] = got[i]; }
     const stopped = !this.reviewing; this.reviewing = false; $('#an-review').textContent = '📊 Game Review';
     const { info, ann } = classifyGame(nodes, ev, book); this.ann = ann;
     const H = this.headers || {};
@@ -8633,7 +8661,7 @@ function fullGame(g) {
 }
 const clipCp = v => Math.max(-10000, Math.min(10000, Math.round(v))); // keeps mate scores (±9990) so missed mates can be told apart
 function gstat(g) {
-  const S = (Store.data.gstats ||= {}); const x = S[g.id];
+  const S = (Store.data.gstats ||= {}); const x = S[g.id] ?? (g._src ? S[g._src] : undefined); // _src: the same game seen from the other side
   if (x && x.h === strHash(g.pgn) && (x.v >= 8 || (x.fromReview && x.cal === 3))) return x; // v8: Dec 22 calibration (Mistake/Blunder cut-offs, Brilliant gap, accuracy) // v6: stricter Brilliant (no follow-ups to an unsound offer) // v2 added only-move moments, v3 the stricter accuracy
   // a full Game Review saved on a ⭐ game counts too
   const sg = (Store.data.savedGames || []).find(y => y.id === g.id); const R = sg?.review;
@@ -8648,14 +8676,9 @@ async function reviewForStats(g, depth, stop) {
   const P = fullGame(g); if (P.fens.length < 6) return null;
   const nodes = P.fens.map((fen, i) => ({ id: 'p' + i, fen, uci: i ? P.ucis[i - 1] : null, san: i ? P.sans[i - 1] : null }));
   const book = new Set();
-  for (let i = 1; i < nodes.length && i <= 30; i++) { if (repMovesAt(nodes[i - 1].fen, null).moves.some(m => m.uci === nodes[i].uci)) book.add(nodes[i].id); else break; }
-  const ev = [];
-  for (let i = 0; i < nodes.length; i++) {
-    if (stop()) return null;
-    const term = terminalEval(nodes[i].fen);
-    if (term) ev[i] = { best: null, line: term, lines: [term] };
-    else { const r = await ENG.eval.queue(nodes[i].fen, { depth, multipv: 3 }); ev[i] = { best: r.best, line: r.lines[0], lines: r.lines }; }
-  }
+  for (let i = 1; i < nodes.length && i <= 30; i++) { if (repMovesAt(nodes[i - 1].fen, null).moves.some(m => m.uci === nodes[i].uci) || isEcoBook(nodes[i].fen)) book.add(nodes[i].id); else break; }
+  const ev = await RevPool.evalAll(nodes.map(n => n.fen), { depth, multipv: 2 }, () => { }, stop);
+  if (stop()) return null; for (let i = 0; i < nodes.length; i++) if (!ev[i]) return null;
   const { info } = classifyGame(nodes, ev, book);
   const m = [], mt = [], om = [];
   for (let i = 1; i < nodes.length; i++) {
@@ -8673,16 +8696,28 @@ async function reviewForStats(g, depth, stop) {
 // ---- the numbers ----
 // opening of a game from its moves: the deepest position (up to move 20) that appears in the opening list.
 // Position-based, so move-order tricks land in the right opening.
-let _ecoMap = null;
+// ---- style match data (Insights → You play most like…), filled in from measured games (Dec 22) ----
+let STYLE_T = [], PSTYLE = {}, STYLE_SPREAD = .5;
+// measured Dec 22 at depth 10: 40 games each (Tal, Shirov, Alekhine, Topalov, Rapport, Nakamura, Polgár, Morphy, Kasparov,
+// Mamedyarov, Firouzja, Nepomniachtchi), 10 each for the rest — blended with their reputation profile (more games = more weight)
+STYLE_T = [{"lab": ["Calm", "Sharp"], "k": "game", "sd": 0.088, "club": 0.3404, "w": 2}, {"lab": ["Closed", "Open positions"], "k": "game", "sd": 0.0993, "club": 0, "w": 2}, {"lab": ["Rarely sacrifices", "Sacrifices (pieces & exchanges)"], "k": "peer", "sd": 0.4257, "club": 0, "w": 2}, {"lab": ["Quiet moves", "Captures & checks"], "k": "peer", "sd": 0.0183, "club": 0, "w": 1}, {"lab": ["Keeps queens on", "Trades queens"], "k": "game", "sd": 0.0973, "club": 0.25, "w": 1}, {"lab": ["Rarely gambits", "Gambits"], "k": "peer", "sd": 0.1208, "club": 0, "w": 1}, {"lab": ["King in centre / late", "Castles early"], "k": "peer", "sd": 0.1072, "club": 0, "w": 0.5}, {"lab": ["No pawn storms", "Pawn storms"], "k": "peer", "sd": 0.1523, "club": 0, "w": 1}, {"lab": ["Trades bishops for knights", "Keeps the bishops"], "k": "peer", "sd": 0.2065, "club": 0, "w": 0.5}, {"lab": ["Defends quietly", "Counterattacks when worse"], "k": "peer", "sd": 0.0781, "club": 0, "w": 1}, {"lab": ["Releases tension", "Keeps tension"], "k": "peer", "sd": 0.0669, "club": 0, "w": 0.5}];
+PSTYLE = {"Mikhail Tal": ["sacrifices and wild, sharp attacks", [0.84, 0.65, 0.74, 0.67, 0.38, 0.7, 0.63, 0.74, 0.42, 0.56, 0.57], {"w": {"Ruy Lopez": 0.25, "Sicilian Defense": 0.15, "Nimzo-Indian Defense": 0.1, "King's Indian Defense": 0.1, "Caro-Kann Defense": 0.1, "Dutch Defense": 0.1}, "b": {"Sicilian Defense": 0.3, "Benoni Defense": 0.15, "Ruy Lopez": 0.1, "King's Indian Defense": 0.1, "English Opening": 0.1, "Torre Attack": 0.05}}], "Alexei Shirov": ["chaotic, sacrificial positions", [0.67, 0.66, 0.57, 0.55, 0.34, 0.6, 0.47, 0.8, 0.29, 0.72, 0.48], {"w": {"Sicilian Defense": 0.28, "Queen's Gambit Declined": 0.11, "King's Indian Defense": 0.11, "French Defense": 0.11, "Nimzo-Indian Defense": 0.11, "Zukertort Opening": 0.06}, "b": {"Sicilian Defense": 0.23, "King's Indian Defense": 0.18, "Ruy Lopez": 0.18, "Semi-Slav Defense": 0.09}}], "Alexander Alekhine": ["deep combinations and initiative", [0.54, 0.47, 0.56, 0.58, 0.63, 0.71, 0.46, 0.68, 0.47, 0.62, 0.56], {"w": {"Queen's Gambit Declined": 0.29, "Sicilian Defense": 0.11, "Queen's Gambit Accepted": 0.07, "Caro-Kann Defense": 0.07}, "b": {"French Defense": 0.17, "Queen's Pawn Game": 0.08, "Grünfeld Defense": 0.08, "Colle System": 0.08, "Caro-Kann Defense": 0.08, "Blumenfeld Countergambit Accepted": 0.08}}], "Veselin Topalov": ["exchange sacrifices and relentless pressure", [0.94, 0.47, 0.65, 0.54, 0.33, 0.5, 0.67, 0.6, 0.36, 0.44, 0.47], {"w": {"Sicilian Defense": 0.27, "Caro-Kann Defense": 0.18, "Ruy Lopez": 0.14, "English Opening": 0.09}, "b": {"Sicilian Defense": 0.33, "King's Indian Defense": 0.11, "Nimzo-Indian Defense": 0.11, "Bishop's Opening": 0.06, "Benoni Defense": 0.06, "English Opening": 0.06}}], "Richárd Rapport": ["creative, offbeat attacking chess", [0.5, 0.44, 0.63, 0.62, 0.5, 0.53, 0.47, 0.59, 0.18, 0.52, 0.41], {"w": {"Sicilian Defense": 0.26, "Trompowsky Attack": 0.16, "Italian Game": 0.11, "English Opening": 0.11, "King's Indian Attack": 0.11, "Vienna Game": 0.05}, "b": {"King's Indian Defense": 0.14, "Sicilian Defense": 0.14, "Modern Defense": 0.14, "Ruy Lopez": 0.1, "Slav Defense": 0.1}}], "Hikaru Nakamura": ["tactical, fighting chess", [0.7, 0.44, 0.49, 0.72, 0.4, 0.53, 0.36, 0.59, 0.4, 0.69, 0.43], {"w": {"Nimzo-Larsen Attack": 0.18, "Ruy Lopez": 0.18, "Hungarian Opening": 0.18, "Sicilian Defense": 0.12, "Zukertort Opening": 0.12, "King's Indian Attack": 0.12}, "b": {"Queen's Pawn Game": 0.17, "Modern Defense": 0.17, "Sicilian Defense": 0.17}}], "Judit Polgár": ["fearless attacking chess", [0.6, 0.5, 0.45, 0.31, 0.42, 0.74, 0.42, 0.85, 0.48, 0.46, 0.14], {"w": {"Sicilian Defense": 0.44, "Ruy Lopez": 0.31, "Caro-Kann Defense": 0.12, "French Defense": 0.06, "London System": 0.06}, "b": {"Sicilian Defense": 0.42, "King's Indian Defense": 0.21, "Zukertort Opening": 0.08}}], "Paul Morphy": ["fast development and direct attacks in open games", [0.69, 0.91, 0.83, 0.81, 0.46, 0.8, 0.79, 0.51, 0.36, 0.44, 0.49], {"w": {"Italian Game": 0.41, "Sicilian Defense": 0.14, "King's Gambit Accepted": 0.09, "King's Gambit Declined": 0.09, "Scandinavian Defense": 0.09}, "b": {"Italian Game": 0.17, "Petrov's Defense": 0.11, "Four Knights Game": 0.11, "Tarrasch Defense": 0.11, "Scotch Game": 0.06, "King's Gambit Accepted": 0.06}}], "Garry Kasparov": ["dynamic, aggressive play with deep opening prep", [0.65, 0.59, 0.65, 0.65, 0.37, 0.5, 0.42, 0.74, 0.57, 0.45, 0.4], {"w": {"Sicilian Defense": 0.29, "English Opening": 0.12, "Catalan Opening": 0.12, "Caro-Kann Defense": 0.12, "Slav Defense": 0.06, "Queen's Indian Defense": 0.06}, "b": {"Sicilian Defense": 0.22, "King's Indian Defense": 0.17, "Zukertort Opening": 0.13, "Semi-Slav Defense": 0.09, "Neo-Grünfeld Defense": 0.09}}], "Shakhriyar Mamedyarov": ["fast, aggressive, unbalanced play", [0.5, 0.67, 0.57, 0.67, 0.46, 0.53, 0.54, 0.55, 0.48, 0.53, 0.5], {"w": {"Queen's Gambit Declined": 0.38, "Slav Defense": 0.1, "Semi-Slav Defense": 0.1, "Queen's Indian Defense": 0.1}, "b": {"Ruy Lopez": 0.21, "Grünfeld Defense": 0.11, "Queen's Gambit Declined": 0.05, "Zukertort Opening": 0.05, "Italian Game": 0.05, "Sicilian Defense": 0.05}}], "Alireza Firouzja": ["speed and sharp, attacking positions", [0.66, 0.58, 0.5, 0.59, 0.33, 0.47, 0.48, 0.57, 0.24, 0.65, 0.5], {"w": {"Sicilian Defense": 0.21, "King's Indian Defense": 0.11, "Slav Defense": 0.05, "Italian Game": 0.05, "Nimzo-Indian Defense": 0.05, "Queen's Gambit Accepted": 0.05}, "b": {"Caro-Kann Defense": 0.29, "Ruy Lopez": 0.14, "Sicilian Defense": 0.14, "King's Indian Defense": 0.1}}], "Ian Nepomniachtchi": ["quick, intuitive, active play", [0.81, 0.51, 0.4, 0.58, 0.45, 0.36, 0.59, 0.64, 0.71, 0.48, 0.5], {"w": {"Sicilian Defense": 0.41, "Ruy Lopez": 0.24, "English Opening": 0.12, "King's Indian Attack": 0.06, "King's Indian Defense": 0.06, "Caro-Kann Defense": 0.06}, "b": {"Sicilian Defense": 0.3, "Petrov's Defense": 0.09, "French Defense": 0.09, "Neo-Grünfeld Defense": 0.09, "Zukertort Opening": 0.09, "Grünfeld Defense": 0.09}}], "Gukesh D": ["fighting spirit and long, tense games", [0.51, 0.62, 0.62, 0.65, 0.34, 0.59, 0.75, 0.57, 0.57, 0.61, 0.66], {"w": {"Queen's Gambit Accepted": 0.17, "Queen's Gambit Declined": 0.17, "Tarrasch Defense": 0.17, "Italian Game": 0.17, "Semi-Slav Defense": 0.17, "Sicilian Defense": 0.17}, "b": {"Queen's Gambit Declined": 0.25, "English Opening": 0.25, "Sicilian Defense": 0.25, "Italian Game": 0.25}}], "Bobby Fischer": ["clear, active 1.e4 chess and clean technique", [0.66, 0.59, 0.55, 0.73, 0.27, 0.37, 0.58, 0.57, 0.69, 0.57, 0.5], {"w": {"Sicilian Defense": 0.5, "Ruy Lopez": 0.25, "Petrov's Defense": 0.25}, "b": {"King's Indian Defense": 0.33, "Sicilian Defense": 0.33, "Queen's Gambit Declined": 0.17, "Hungarian Opening": 0.17}}], "Levon Aronian": ["imaginative, creative ideas", [0.43, 0.73, 0.52, 0.51, 0.59, 0.43, 0.5, 0.62, 0.69, 0.41, 0.47], {"w": {"Slav Defense": 0.2, "Sicilian Defense": 0.2, "Queen's Gambit Declined": 0.2, "English Opening": 0.2, "Neo-Grünfeld Defense": 0.2}, "b": {"Nimzo-Indian Defense": 0.4, "Queen's Gambit Declined": 0.2, "Queen's Indian Defense": 0.2, "Ruy Lopez": 0.2}}], "Emanuel Lasker": ["practical, psychological fighting chess", [0.63, 0.45, 0.59, 0.55, 0.66, 0.5, 0.53, 0.39, 0.58, 0.7, 0.51], {"w": {"Ruy Lopez": 0.5, "King's Gambit Declined": 0.12, "Queen's Pawn Game": 0.12, "Queen's Gambit Declined": 0.12, "Danish Gambit Declined": 0.12}, "b": {"Queen's Pawn Game": 0.5, "Queen's Gambit Declined": 0.5}}], "Ding Liren": ["solid positional play with sudden tactics", [0.53, 0.39, 0.41, 0.52, 0.42, 0.53, 0.67, 0.43, 0.41, 0.57, 0.73], {"w": {"King's Indian Defense": 0.29, "Sicilian Defense": 0.29, "Ruy Lopez": 0.14, "Réti Opening": 0.14, "Queen's Gambit Accepted": 0.14}, "b": {"Four Knights Game": 0.33, "Caro-Kann Defense": 0.33, "English Opening": 0.33}}], "Magnus Carlsen": ["grinding small edges in long games and endgames", [0.46, 0.39, 0.46, 0.52, 0.56, 0.37, 0.53, 0.45, 0.61, 0.51, 0.68], {"w": {"French Defense": 0.4, "English Opening": 0.2, "Petrov's Defense": 0.2, "Nimzo-Larsen Attack": 0.2}, "b": {"Zukertort Opening": 0.2, "Trompowsky Attack": 0.2, "Queen's Gambit Declined": 0.2, "Sicilian Defense": 0.2, "Queen's Gambit Accepted": 0.2}}], "Vasily Smyslov": ["harmonious play and endgame technique", [0.28, 0.39, 0.36, 0.48, 0.64, 0.37, 0.79, 0.42, 0.73, 0.59, 0.74], {"w": {"English Opening": 0.38, "Ruy Lopez": 0.25, "Sicilian Defense": 0.12, "Caro-Kann Defense": 0.12, "Nimzo-Indian Defense": 0.12}, "b": {"Grünfeld Defense": 0.5, "Neo-Grünfeld Defense": 0.5}}], "Wesley So": ["solid, low-risk technical chess", [0.25, 0.39, 0.26, 0.37, 0.54, 0.16, 0.7, 0.37, 0.45, 0.33, 0.58], {"w": {"Italian Game": 0.5, "King's Indian Defense": 0.25, "French Defense": 0.25}, "b": {"Nimzo-Indian Defense": 0.33, "Ruy Lopez": 0.17, "Slav Defense": 0.17, "Pirc Defense": 0.17, "King's Indian Defense": 0.17}}], "Vladimir Kramnik": ["solid structures and early simplification", [0.22, 0.32, 0.26, 0.42, 0.78, 0.37, 0.58, 0.37, 0.59, 0.42, 0.65], {"w": {"Benoni Defense": 0.2, "Italian Game": 0.2, "Slav Defense": 0.2, "Grünfeld Defense": 0.2, "Queen's Gambit Accepted": 0.2}, "b": {"Petrov's Defense": 0.2, "Sicilian Defense": 0.2, "Slav Defense": 0.2, "Semi-Slav Defense": 0.2, "Queen's Indian Defense": 0.2}}], "Anatoly Karpov": ["slow positional squeezes", [0.19, 0.46, 0.38, 0.5, 0.47, 0.23, 0.78, 0.38, 0.59, 0.37, 0.85], {"w": {"Ruy Lopez": 0.22, "Petrov's Defense": 0.22, "Queen's Indian Defense": 0.11, "Neo-Grünfeld Defense": 0.11, "Sicilian Defense": 0.11, "Caro-Kann Defense": 0.11}, "b": {"Caro-Kann Defense": 1}}], "Viktor Korchnoi": ["stubborn, counterattacking defense", [0.55, 0.45, 0.49, 0.54, 0.42, 0.36, 0.39, 0.59, 0.57, 0.82, 0.5], {"w": {"King's Indian Defense": 0.17, "Philidor Defense": 0.17, "Queen's Gambit Declined": 0.17, "Dutch Defense": 0.17, "Neo-Grünfeld Defense": 0.17, "English Opening": 0.17}, "b": {"French Defense": 0.5, "Zukertort Opening": 0.25, "Grünfeld Defense": 0.25}}], "Boris Spassky": ["universal play with attacking flair", [0.54, 0.52, 0.62, 0.7, 0.42, 0.64, 0.64, 0.47, 0.5, 0.57, 0.47], {"w": {"Sicilian Defense": 0.29, "Nimzo-Indian Defense": 0.29, "Benoni Defense": 0.14, "Ruy Lopez": 0.14, "King's Gambit Declined": 0.14}, "b": {"French Defense": 0.33, "Tarrasch Defense": 0.33, "Torre Attack": 0.33}}], "Viswanathan Anand": ["quick, natural, active play", [0.63, 0.59, 0.43, 0.58, 0.42, 0.43, 0.75, 0.57, 0.41, 0.59, 0.55], {"w": {"Ruy Lopez": 0.25, "Sicilian Defense": 0.25, "Pirc Defense": 0.12, "Trompowsky Attack": 0.12, "Petrov's Defense": 0.12, "Zukertort Opening": 0.12}, "b": {"King's Indian Defense": 0.5, "Queen's Pawn Game": 0.5}}], "Vasyl Ivanchuk": ["unpredictable, creative play", [0.56, 0.73, 0.59, 0.55, 0.42, 0.57, 0.54, 0.39, 0.46, 0.57, 0.42], {"w": {"Queen's Indian Defense": 0.25, "Queen's Gambit Accepted": 0.25, "Grünfeld Defense": 0.25, "Ruy Lopez": 0.25}, "b": {"French Defense": 0.33, "Semi-Slav Defense": 0.17, "Ruy Lopez": 0.17, "King's Indian Defense": 0.17, "Catalan Opening": 0.17}}], "Fabiano Caruana": ["deep preparation and precise calculation", [0.49, 0.52, 0.33, 0.62, 0.34, 0.37, 0.86, 0.34, 0.61, 0.46, 0.64], {"w": {"Nimzo-Indian Defense": 0.33, "Sicilian Defense": 0.33, "Modern Defense": 0.33}, "b": {"Sicilian Defense": 0.29, "Catalan Opening": 0.14, "Queen's Gambit Declined": 0.14, "Nimzo-Larsen Attack": 0.14, "English Opening": 0.14, "Italian Game": 0.14}}], "Mikhail Botvinnik": ["scientific, planned play", [0.33, 0.39, 0.35, 0.66, 0.4, 0.37, 0.53, 0.55, 0.49, 0.5, 0.65], {"w": {"Nimzo-Indian Defense": 0.4, "Four Knights Game": 0.2, "Catalan Opening": 0.2, "Grünfeld Defense": 0.2}, "b": {"Four Knights Game": 0.2, "Sicilian Defense": 0.2, "Ruy Lopez": 0.2, "Grünfeld Defense": 0.2, "Zukertort Opening": 0.2}}], "Wilhelm Steinitz": ["positional principles, the bishop pair and stubborn defense", [0.48, 0.39, 0.32, 0.58, 0.42, 0.36, 0.3, 0.54, 0.78, 0.58, 0.54], {"w": {"Sicilian Defense": 0.5, "Queen's Gambit Declined": 0.25, "Vienna Game": 0.25}, "b": {"Ruy Lopez": 0.5, "Scotch Game": 0.17, "Italian Game": 0.17, "King's Gambit Accepted": 0.17}}], "Akiba Rubinstein": ["pure positional play and rook endgames", [0.35, 0.49, 0.2, 0.5, 0.64, 0.23, 0.63, 0.37, 0.65, 0.53, 0.81], {"w": {"London System": 0.17, "Old Indian Defense": 0.17, "Benoni Defense": 0.17, "Tarrasch Defense": 0.17, "Rubinstein Opening": 0.17, "Bishop's Opening": 0.17}, "b": {"Four Knights Game": 0.5, "Ruy Lopez": 0.25, "Queen's Gambit Declined": 0.25}}], "Anish Giri": ["very solid, hard-to-beat play", [0.29, 0.39, 0.33, 0.4, 0.79, 0.23, 0.7, 0.37, 0.65, 0.5, 0.75], {"w": {"Ruy Lopez": 0.29, "Slav Defense": 0.29, "Queen's Gambit Declined": 0.14, "Caro-Kann Defense": 0.14, "Italian Game": 0.14}, "b": {"Modern Defense": 0.33, "Sicilian Defense": 0.33, "Ruy Lopez": 0.33}}], "José Raúl Capablanca": ["simple, clean play and endgame mastery", [0.21, 0.45, 0.41, 0.59, 0.69, 0.16, 0.74, 0.26, 0.54, 0.43, 0.63], {"w": {"Queen's Gambit Declined": 0.4, "French Defense": 0.2, "Slav Defense": 0.2, "Ruy Lopez": 0.2}, "b": {"Four Knights Game": 0.2, "Queen's Gambit Declined": 0.2, "East Indian Defense": 0.2, "Italian Game": 0.2, "Pseudo Queen's Indian Defense": 0.2}}], "Tigran Petrosian": ["prophylaxis, closed positions and strong knights", [0.3, 0.19, 0.49, 0.43, 0.49, 0.23, 0.46, 0.25, 0.43, 0.3, 0.73], {"w": {"Tarrasch Defense": 0.33, "Queen's Indian Defense": 0.33, "Modern Defense": 0.33}, "b": {"Sicilian Defense": 0.43, "French Defense": 0.14, "Caro-Kann Defense": 0.14, "Benoni Defense": 0.14, "Nimzo-Indian Defense": 0.14}}]};
+STYLE_SPREAD = 0.617;
+let _ecoMap = null, _ecoBook = null;
+// every position along a named opening line (the bundled Lichess list) — counts as Book in Game Review (Dec 22),
+// with or without a Lichess token. A bad move in a trap line still isn't Book: classifyGame only keeps Book for small losses.
+function ecoBook() { if (!_ecoBook) { _ecoMap = null; ecoMap(); } return _ecoBook; }
+function isEcoBook(fen) { try { return ecoBook().has(fenKey(fen)); } catch (e) { return false; } }
 // systems players think of as their own opening, even though the list files them under a bigger family
 const ECO_SYSTEMS = ['London System', 'Jobava London System', 'Colle System', 'Stonewall Attack', 'Torre Attack', 'Trompowsky Attack'];
 function ecoMap() {
-  if (_ecoMap) return _ecoMap; _ecoMap = new Map();
+  if (_ecoMap && _ecoBook) return _ecoMap; _ecoMap = new Map(); _ecoBook = new Set();
   // a move tree of all lines, walked once with undo, so shared beginnings are only played once
   const root = { k: {} };
   for (const e of ECO) { let n = root; for (const m of e[e.length - 1].split(' ')) n = n.k[m] ||= { k: {} }; n.e = e; }
   const c = new Chess(); let depth = 0; const path = [];
   const walk = n => {
+    if (depth) _ecoBook.add(fenKey(c.fen()));
     if (n.e) { const k = fenKey(c.fen()); const prev = _ecoMap.get(k); if (!prev || depth < prev.n) {
       let f = ECO_F[n.e[0]], v = n.e.length === 3 ? n.e[1] : '';
       const sys = ECO_SYSTEMS.find(x => v === x || v.startsWith(x + ':') || v.startsWith(x + ' ') || v.startsWith('Accelerated ' + x)); if (sys) { const rest = v.replace(sys, '').replace(/^Accelerated\s*/, '').replace(/^[:,\s]+/, ''); v = /^Accelerated/.test(n.e[1]) ? 'Accelerated' + (rest ? ' ' + rest : '') : rest; f = sys; }
@@ -9063,7 +9098,7 @@ const Insights = {
         row('Average win-chance swing per move', sw, undefined, v => v == null ? '—' : v.toFixed(1) + '%', null, sw == null ? '' : sw < 3 ? '(calm)' : sw < 5.5 ? '(balanced)' : '(sharp)'),
       ], false, 'Your games');
       // ---- you play most like…
-      B('ins-like').innerHTML = this.likeHtml(R);
+      if (!recording) B('ins-like').innerHTML = this.likeHtml(R, this.pool());
       // ---- time
       const sgn = v => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v)) + 's'; const T = me.time, TP = pe.time; const sec2 = (A, ph) => A.ph[ph][1] ? A.ph[ph][0] / A.ph[ph][1] / 10 : null; const s1 = v => v == null ? '—' : v.toFixed(1) + 's';
       B('ins-time').innerHTML = meta.clockGames ? tbl([
@@ -9176,75 +9211,64 @@ const Insights = {
     $$('[data-opall]', el).forEach(b => b.onclick = () => { all[b.dataset.opall] = !all[b.dataset.opall]; this.renderOps(R); });
     $$('[data-ob]', el).forEach(b => b.onclick = e => { e.stopPropagation(); const x = bl[+b.dataset.ob]; Builder.open({ moves: movesText(x.m), color: x.col }); });
   },
-  // style match with famous players: 8 traits of HOW you play (frequencies, not skill), compared with hand-set style profiles
-  likeHtml(R) {
-    const { me, meta } = R; if (meta.reviewed < 5) return '<div class="small muted">Appears after 5+ reviewed games.</div>';
-    const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0; const cl = v => Math.max(0, Math.min(1, v));
-    const st = meta.struct, oc = st.open.length + st.closed.length, sh = meta.sharp;
-    const S2 = meta.style;
-    const t = [
-      cl(.5 * cl((avg(meta.swing) - 2) / 5) + .3 * cl(avg(sh.oppCastle) / .3) + .2 * cl(avg(sh.flips) / 1.5)), // sharp
-      cl(me.cls.brilliant / Math.max(1, me.games) / .4),                                                 // sacrifices
-      cl((me.capChk[0] / Math.max(1, me.capChk[1]) - .18) / .17),                                        // captures & checks
-      cl(meta.queens.off.length / Math.max(1, meta.queens.off.length + meta.queens.on.length) / .6),      // trading queens
-      oc ? st.open.length / oc : .5,                                                                     // open positions
-      cl(avg(S2.gambit) / .3),                                                                           // gambits
-      avg(S2.castle),                                                                                    // castles early
-      cl(avg(S2.storm) / .4),                                                                            // pawn storms
-      1 - cl(avg(S2.bxn) / .6),                                                                          // keeps bishops
-      cl(avg(S2.exch) / .15),                                                                            // exchange sacrifices
-      S2.counter[1] >= 10 ? cl(S2.counter[0] / S2.counter[1] / .5) : .5,                                 // counterattacker
-      S2.tension[1] >= 10 ? 1 - S2.tension[0] / S2.tension[1] : .5,                                      // keeps tension
-      cl(avg(S2.psac) / .2),                                                                             // piece sacs in attack
+  // ---- style match with famous players (rebuilt Dec 22) ----
+  // 11 traits of HOW you play + your openings. Traits that differ between the two players of a game (sacrifices,
+  // captures & checks, gambits, castling, storms, bishops, counterattacks, tension) are measured RELATIVE TO YOUR
+  // OPPONENTS (players at your rating) — like ChessBase's Style Report compares with an average player. Traits of the
+  // game itself (sharp, open, queens off) are compared with the average club game. The famous players were measured the
+  // same way from ~40 of their serious games from their best years (relative to their own opponents / the average GM game).
+  styleRaw(R) {
+    const { me, meta } = R; const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; const S2 = meta.style, st = meta.struct, oc = st.open.length + st.closed.length, ng = Math.max(1, me.games);
+    const sh = meta.sharp, q = meta.queens.off.length + meta.queens.on.length;
+    return [
+      meta.swing.length ? .5 * (avg(meta.swing) - 2) / 5 + .3 * avg(sh.oppCastle) / .3 + .2 * avg(sh.flips) / 1.5 : null, // 0 sharp (game)
+      oc ? st.open.length / oc : null,                                                                                  // 1 open (game)
+      (me.cls.brilliant + S2.exch.reduce((a, b) => a + b, 0)) / ng,                                                     // 2 sacrifices (vs peers)
+      me.capChk[1] ? me.capChk[0] / me.capChk[1] : null,                                                                // 3 captures & checks
+      q ? meta.queens.off.length / q : null,                                                                            // 4 queens off (game)
+      avg(S2.gambit), avg(S2.castle), avg(S2.storm),                                                                    // 5 gambits, 6 castles early, 7 pawn storms
+      S2.bxn.length ? -avg(S2.bxn) : null,                                                                              // 8 keeps bishops
+      S2.counter[1] >= 10 ? S2.counter[0] / S2.counter[1] : null,                                                       // 9 counterattacks
+      S2.tension[1] >= 10 ? 1 - S2.tension[0] / S2.tension[1] : null,                                                   // 10 keeps tension
     ];
-    const T = [['Calm', 'Sharp'], ['Rarely sacrifices', 'Sacrifices'], ['Quiet moves', 'Captures & checks'], ['Keeps queens on', 'Trades queens'], ['Closed', 'Open positions'], ['Rarely gambits', 'Gambits'], ['King in centre / late', 'Castles early'], ['No pawn storms', 'Pawn storms'], ['Trades bishops for knights', 'Keeps the bishops'], ['No exchange sacs', 'Exchange sacrifices'], ['Defends quietly', 'Counterattacks when worse'], ['Releases tension', 'Keeps tension'], ['No piece sacs', 'Piece sacs at the king']];
-    const W = [1.3, 1, 1, 1, 1, 1, .7, 1, .8, .8, 1, 1, 1];
-    // [sharp, sacrifices, captures, queen trades, open, gambits, castles early, pawn storms, keeps bishops, exchange sacs, counterattacks, keeps tension, piece sacs]
-    const P = [
-      ['Mikhail Tal', [1, 1, .9, .2, .9, .8, .6, .9, .5, 0.7, 0.9, 0.2, 1], 'sacrifices and wild, sharp attacks'],
-      ['Judit Polgár', [.9, .8, .8, .2, .8, .8, .5, .9, .5, 0.5, 0.8, 0.3, 0.9], 'fearless attacking chess'],
-      ['Alexei Shirov', [.95, .8, .8, .2, .8, .9, .4, .9, .4, 0.7, 0.9, 0.2, 0.9], 'chaotic, sacrificial positions'],
-      ['Paul Morphy', [.8, .8, .9, .3, 1, 1, .8, .6, .5, 0.4, 0.7, 0.3, 0.8], 'fast development and direct attacks in open games'],
-      ['Alexander Alekhine', [.85, .7, .8, .3, .7, .6, .5, .7, .6, 0.5, 0.8, 0.4, 0.7], 'deep combinations and initiative'],
-      ['Garry Kasparov', [.85, .6, .8, .3, .8, .6, .6, .8, .7, 0.6, 0.8, 0.5, 0.7], 'dynamic, aggressive play with deep opening prep'],
-      ['Veselin Topalov', [.85, .7, .8, .3, .7, .6, .6, .8, .5, 0.9, 0.8, 0.4, 0.6], 'exchange sacrifices and relentless pressure'],
-      ['Shakhriyar Mamedyarov', [.8, .6, .7, .3, .7, .5, .5, .9, .5, 0.5, 0.8, 0.3, 0.7], 'fast, aggressive, unbalanced play'],
-      ['Richárd Rapport', [.85, .6, .6, .3, .6, .6, .4, .7, .4, 0.5, 0.7, 0.4, 0.6], 'creative, offbeat attacking chess'],
-      ['Alireza Firouzja', [.85, .5, .7, .3, .7, .5, .6, .8, .5, 0.4, 0.8, 0.3, 0.6], 'speed and sharp, attacking positions'],
-      ['Hikaru Nakamura', [.7, .4, .6, .4, .6, .5, .5, .7, .5, 0.4, 0.8, 0.4, 0.5], 'tactical, fighting chess'],
-      ['Ian Nepomniachtchi', [.7, .4, .6, .4, .6, .4, .7, .6, .6, 0.3, 0.7, 0.4, 0.5], 'quick, intuitive, active play'],
-      ['Gukesh D', [.65, .4, .6, .4, .5, .4, .7, .6, .6, 0.4, 0.7, 0.5, 0.5], 'fighting spirit and long, tense games'],
-      ['Boris Spassky', [.6, .5, .6, .4, .6, .6, .6, .7, .5, 0.4, 0.6, 0.5, 0.6], 'universal play with attacking flair'],
-      ['Viktor Korchnoi', [.6, .3, .6, .4, .5, .4, .4, .4, .6, 0.5, 1, 0.5, 0.4], 'stubborn, counterattacking defense'],
-      ['Bobby Fischer', [.6, .3, .6, .4, .7, .3, .8, .6, .9, 0.3, 0.6, 0.5, 0.4], 'clear, active 1.e4 chess and clean technique'],
-      ['Viswanathan Anand', [.6, .3, .6, .4, .7, .4, .7, .6, .6, 0.4, 0.7, 0.5, 0.4], 'quick, natural, active play'],
-      ['Levon Aronian', [.6, .5, .6, .4, .6, .5, .5, .6, .6, 0.5, 0.6, 0.5, 0.5], 'imaginative, creative ideas'],
-      ['Vasyl Ivanchuk', [.6, .4, .5, .4, .6, .4, .5, .5, .5, 0.4, 0.6, 0.5, 0.4], 'unpredictable, creative play'],
-      ['Emanuel Lasker', [.5, .4, .5, .5, .5, .4, .6, .5, .5, 0.4, 0.8, 0.6, 0.4], 'practical, psychological fighting chess'],
-      ['Fabiano Caruana', [.5, .3, .5, .4, .6, .3, .8, .5, .6, 0.3, 0.6, 0.6, 0.3], 'deep preparation and precise calculation'],
-      ['Ding Liren', [.45, .3, .5, .4, .4, .3, .7, .4, .6, 0.4, 0.6, 0.6, 0.3], 'solid positional play with sudden tactics'],
-      ['Mikhail Botvinnik', [.4, .2, .5, .5, .4, .2, .6, .5, .6, 0.4, 0.5, 0.6, 0.3], 'scientific, planned play'],
-      ['Magnus Carlsen', [.4, .2, .5, .6, .4, .3, .6, .5, .6, 0.4, 0.6, 0.8, 0.2], 'grinding small edges in long games and endgames'],
-      ['Wilhelm Steinitz', [.3, .3, .4, .4, .4, .5, .2, .4, .8, 0.2, 0.5, 0.6, 0.2], 'positional principles, the bishop pair and stubborn defense'],
-      ['Vasily Smyslov', [.3, .1, .4, .6, .4, .1, .7, .3, .6, 0.3, 0.4, 0.8, 0.1], 'harmonious play and endgame technique'],
-      ['Akiba Rubinstein', [.3, .1, .4, .6, .4, .1, .7, .3, .6, 0.2, 0.3, 0.8, 0.1], 'pure positional play and rook endgames'],
-      ['Wesley So', [.3, .1, .4, .7, .4, .1, .8, .3, .6, 0.2, 0.4, 0.8, 0.1], 'solid, low-risk technical chess'],
-      ['Anish Giri', [.25, .1, .4, .7, .4, .1, .8, .3, .6, 0.2, 0.4, 0.8, 0.1], 'very solid, hard-to-beat play'],
-      ['Vladimir Kramnik', [.25, .1, .4, .8, .3, .1, .8, .3, .7, 0.3, 0.4, 0.8, 0.1], 'solid structures and early simplification'],
-      ['José Raúl Capablanca', [.2, .1, .4, .8, .5, .1, .8, .3, .5, 0.2, 0.4, 0.7, 0.1], 'simple, clean play and endgame mastery'],
-      ['Anatoly Karpov', [.2, .1, .4, .6, .3, .1, .8, .4, .7, 0.4, 0.3, 0.9, 0.1], 'slow positional squeezes'],
-      ['Tigran Petrosian', [.1, .2, .3, .5, .1, .1, .5, .2, .4, 0.9, 0.2, 0.9, 0.1], 'prophylaxis, closed positions and strong knights'],
-    ];
-    const wsum = W.reduce((a, b) => a + b, 0);
-    const ranked = P.map(([n, v, d]) => { const dist = Math.sqrt(v.reduce((s, x, i) => s + W[i] * (t[i] - x) ** 2, 0) / wsum); return { n, v, d, sim: Math.round((1 - dist) * 100) }; }).sort((a, b) => b.sim - a.sim);
+  },
+  // the same games seen from the opponents' side (for the "relative to your peers" traits)
+  peerStats(games) {
+    const key = games.map(g => g.id).join(',') + '|' + Object.keys(Store.data.gstats || {}).length;
+    if (this._peerKey === key) return this._peerR;
+    const flip = games.map(g => ({ ...g, id: g.id + '~', _src: g.id, my: g.my === 'w' ? 'b' : 'w', res: g.res === 'W' ? 'L' : g.res === 'L' ? 'W' : g.res }));
+    this._peerKey = key; return this._peerR = insightStats(flip);
+  },
+  openingDist(games) {
+    const d = { w: {}, b: {} }, n = { w: 0, b: 0 };
+    for (const g of games) { let e; try { e = ecoOf(g); } catch (x) { } if (!e || !d[g.my]) continue; d[g.my][e.base] = (d[g.my][e.base] || 0) + 1; n[g.my]++; }
+    for (const c of ['w', 'b']) for (const k in d[c]) d[c][k] /= n[c]; return d;
+  },
+  // position on the bar (0..1): 0.5 = like the reference, ±2 typical spreads reach the ends
+  stylePos(raw, peer, ref) {
+    return STYLE_T.map((T, i) => { const x = raw[i]; if (x == null) return .5; const d = T.k === 'peer' ? (peer?.[i] == null ? null : x - peer[i]) : x - ref[i]; return d == null ? .5 : Math.max(.02, Math.min(.98, .5 + d / (4 * T.sd))); });
+  },
+  likeHtml(R, games) {
+    const { meta } = R; if (meta.reviewed < 5) return '<div class="small muted">Appears after 5+ reviewed games.</div>';
+    const raw = this.styleRaw(R); const peer = this.styleRaw(this.peerStats(games || []));
+    const t = this.stylePos(raw, peer, STYLE_T.map(T => T.club));
+    const od = this.openingDist(games || []);
+    const W = STYLE_T.map(T => T.w), WO = 1.5, wsum = W.reduce((a, b) => a + b, 0) + WO;
+    const opSim = o => { let sw = 0, sb = 0; for (const k in o.w) sw += Math.min(o.w[k], od.w[k] || 0); for (const k in o.b) sb += Math.min(o.b[k], od.b[k] || 0); return (sw + sb) / 2; };
+    const ranked = Object.entries(PSTYLE).map(([n, [d, v, o]]) => {
+      const os = opSim(o); const dO = Math.max(0, Math.min(1, 1 - os / .5)) * .5; // sharing half your openings counts as a perfect opening match
+      const dist = Math.sqrt((v.reduce((s, x, i) => s + W[i] * (t[i] - x) ** 2, 0) + WO * dO * dO) / wsum);
+      return { n, v, d, o, os, sim: Math.max(1, Math.min(99, Math.round(100 * (1 - dist / STYLE_SPREAD)))) };
+    }).sort((a, b) => b.sim - a.sim);
     const top = ranked[0];
-    const shared = T.map((lab, i) => ({ i, d: Math.abs(t[i] - top.v[i]), v: t[i] })).filter(x => x.d < .15 && Math.abs(x.v - .5) > .2).sort((a, b) => Math.abs(b.v - .5) - Math.abs(a.v - .5)).slice(0, 3).map(x => T[x.i][x.v > .5 ? 1 : 0].toLowerCase());
-    const scale = i => `<div class="ins-sc"><span>${T[i][0]}</span><div class="ins-scb"><i class="ins-me" style="left:${Math.round(t[i] * 100)}%" title="You"></i><i class="ins-pl" style="left:${Math.round(top.v[i] * 100)}%" title="${esc(top.n)}"></i></div><span>${T[i][1]}</span></div>`;
+    const shared = STYLE_T.map((T, i) => ({ i, d: Math.abs(t[i] - top.v[i]), v: t[i] })).filter(x => x.d < .12 && Math.abs(x.v - .5) > .15).sort((a, b) => Math.abs(b.v - .5) - Math.abs(a.v - .5)).slice(0, 3).map(x => STYLE_T[x.i].lab[x.v > .5 ? 1 : 0].toLowerCase());
+    const commonOps = ['w', 'b'].flatMap(c => Object.keys(top.o[c]).filter(k => (od[c][k] || 0) >= .1).map(k => k + (c === 'w' ? ' (as White)' : ' (as Black)'))).slice(0, 3);
+    const scale = i => `<div class="ins-sc"><span>${STYLE_T[i].lab[0]}</span><div class="ins-scb"><i class="ins-me" style="left:${Math.round(t[i] * 100)}%" title="You"></i><i class="ins-pl" style="left:${Math.round(top.v[i] * 100)}%" title="${esc(top.n)}"></i></div><span>${STYLE_T[i].lab[1]}</span></div>`;
     return `<div style="font-size:18px;font-weight:700;margin:2px 0">${esc(top.n)} <span class="muted small">${top.sim}% style match</span></div>
-      <div class="small">Known for ${top.d}.${shared.length ? ` You share: ${shared.join(', ')}.` : ''}</div>
+      <div class="small">Known for ${top.d}.${shared.length ? ` You share: ${shared.join(', ')}.` : ''}${commonOps.length ? ` Openings in common: ${esc(commonOps.join(', '))}.` : ''}</div>
       <div class="small muted" style="margin:6px 0 2px">Also close: ${ranked.slice(1, 4).map(x => `${esc(x.n)} (${x.sim}%)`).join(' · ')}</div>
-      <div class="ins-scs">${T.map((_, i) => scale(i)).join('')}</div>
-      <div class="small muted"><span style="color:#6aa9ff">●</span> you &nbsp;<span style="color:#f0c050">▮</span> ${esc(top.n)}. This compares <b>style</b> (how often you do things), not strength — nobody is being rated against a world champion. Just for fun.</div>`;
+      <div class="ins-scs">${STYLE_T.map((_, i) => scale(i)).join('')}</div>
+      <div class="small muted"><span style="color:#6aa9ff">●</span> you &nbsp;<span style="color:#f0c050">▮</span> ${esc(top.n)}. The middle of each bar = a typical player at your level (for them: a typical grandmaster of their time). This compares <b>style</b> (how often you do things), not strength — just for fun.</div>`;
   },
   trendSvg(tr) {
     if (tr.length < 3) return '';
@@ -9760,7 +9784,7 @@ addEventListener('visibilitychange', () => { if (document.visibilityState === 'h
 addEventListener('pagehide', () => { if (Store._bt) { clearTimeout(Store._bt); Store._bt = null; Store.saveBig(); } });
 try { navigator.storage?.persist?.(); } catch (e) { }
 Store.loadBig().then(() => Store.loadGames()).then(() => { setTimeout(() => GameMoves.warm(), 1500); if (!Store._idbHad && Store.data.games.length) Store.saveGames(); Store.save(); if (Cur === 'games') Games.render(); if (Cur === 'home') Home.onShow(); autoSync(); });
-window.__OL = { FEATURED, Notebook, filteredGames, isBanned, BanCheck, Practice, PrepNb, harvestPrep, ownPuzzles, EG_LEVELS, drillStats, GameMoves, reviewForStats, ecoMap, ecoOf, Insights, insightStats, LIBRARY, OPENINGS, fmtScore, moverColor, fenKey, weekSummary, isEndgame, harvestEndgames, endgameList, Sound, shortDate, userName, openingGroup, sacrificeInfo, hangLoss, seeGain, quiescentSac, offeredSac, pvEndFen, gameStatus, evalCp, winPct, pieceAtFen, PIECE_VAL, materialNet, legalMoveCount, tryMove, classifyGame, ENG, terminalEval, importPgnIntoTree, newTree, mainEnd, Scout, drillLines, twinOf, addChild, pathTo, indexGames, START, fileSig, featuredTree, syncFeatured, moveStatus, restore: restoreBackup, Chess, Games, Drill, ENG, Engine, Coach, Library, Builder, AutoNotes, Home, Sound, Store, Rep, Drill, Play, Ana, Games, switchView }; // for debugging
+window.__OL = { isEcoBook, RevPool, repMovesAt, FEATURED, Notebook, filteredGames, isBanned, BanCheck, Practice, PrepNb, harvestPrep, ownPuzzles, EG_LEVELS, drillStats, GameMoves, reviewForStats, ecoMap, ecoOf, Insights, insightStats, LIBRARY, OPENINGS, fmtScore, moverColor, fenKey, weekSummary, isEndgame, harvestEndgames, endgameList, Sound, shortDate, userName, openingGroup, sacrificeInfo, hangLoss, seeGain, quiescentSac, offeredSac, pvEndFen, gameStatus, evalCp, winPct, pieceAtFen, PIECE_VAL, materialNet, legalMoveCount, tryMove, classifyGame, ENG, terminalEval, importPgnIntoTree, newTree, mainEnd, Scout, drillLines, twinOf, addChild, pathTo, indexGames, START, fileSig, featuredTree, syncFeatured, moveStatus, restore: restoreBackup, Chess, Games, Drill, ENG, Engine, Coach, Library, Builder, AutoNotes, Home, Sound, Store, Rep, Drill, Play, Ana, Games, switchView }; // for debugging
 
 </script>
 </body>
