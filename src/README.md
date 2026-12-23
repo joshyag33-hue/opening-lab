@@ -190,3 +190,10 @@ Data: 80 games with Chess.com labels and accuracy from public events with club p
 - **Mistake / Blunder** cut-offs 10/20 → 12/30. Chess.com Mistakes we called Blunders 31 → 9; moves we flagged that Chess.com left clean 84 → 37.
 - **Accuracy** stretch 80 ×1.4 → 85 ×1.2: event games +4.9 → +2.6 above Chess.com, own games +2.0 → +0.8 (stays slightly above, never below on average).
 - Great unchanged (no rule tested did better). Insights stats v8 and saved reviews cal 3 — old ones are re-scored.
+
+## Dec 22 (evening)
+- **Faster Game Review:** several engines check different moves at the same time (up to 4 on a computer, 2 on a phone, one core kept free); also used by the Insights background review. The engine is asked for the 2 best moves per position instead of 3 (the labels only need the best and second-best). About a third of the time on a typical laptop.
+- **Opening Book:** every position on a named opening line (the bundled Lichess list, e.g. the Mengarini 2.a3) counts as Book, with or without a Lichess token; Book now allows small engine wobble (≤ 50cp, Inaccuracy-sized). In the first 10 moves of a level game (±1.5), losing ≤ 40cp is Good, not an Inaccuracy.
+- **Miss** only when the move gives back a real amount (≥ 10% on the label curve): 80 club games, 22 false Misses gone, 5 real ones lost.
+- Tested and NOT kept: ignoring "pinned" attackers for Brilliant — removed 0 false Brilliants but ~7 real Chess.com ones.
+- **You play most like…** rebuilt: 11 traits (the three sacrifice traits merged into one), weights doubled on Sharp/Calm, Open/Closed and Sacrifices, halved on castling, bishops and tension; traits that differ between the two players are measured relative to your opponents (players at your rating), game traits relative to the average club game; openings in common now count. Famous players measured from their own serious games in their best years (PGN Mentor archives; 40 games for 12 players, 10 for the rest, blended with their reputation profile). Match % spread out so a clear match stands out.
