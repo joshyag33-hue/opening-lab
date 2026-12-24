@@ -5388,19 +5388,20 @@ function boardBlock(id, { evalbar = true, caps = false } = {}) {
 // Time period + time control, shared by every view that shows your imported
 // Chess.com games (My Games, Home, explorer, Drill's left-prep). View-only:
 // all games stay imported; All time / All time controls = today's behavior.
-function filteredGames(withBanned) {
-  const S = Store.S;
-  const cut = S.myPeriod === 'all' ? 0 : Date.now() - (+S.myPeriod) * 30.44 * 864e5;
-  return Store.data.games.filter(g => (S.myTc === 'all' || g.tc === S.myTc) && g.end >= cut && (withBanned || !isBanned(g)));
+// tc / per: My Games' filter by default; the explorer and the Drill pass their own (Dec 24)
+function filteredGames(withBanned, tc = Store.S.myTc, per = Store.S.myPeriod) {
+  tc = tc || 'all'; per = per || 'all'; const cut = per === 'all' ? 0 : Date.now() - (+per) * 30.44 * 864e5;
+  return Store.data.games.filter(g => (tc === 'all' || g.tc === tc) && g.end >= cut && (withBanned || !isBanned(g)));
 }
+const TC_OPTS = '<option value="all">All time controls</option><option value="bullet">Bullet</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option><option value="daily">Daily</option><option value="classical">Classical</option>', PER_OPTS = '<option value="all">All time</option><option value="1">Last month</option><option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option><option value="24">Last 2 years</option>';
 
 // ---------- explorer over your own Chess.com games ----------
 const MyEx = {
   key: '', map: null, n: 0, building: null,
-  fkey() { const S = Store.S; return [S.myTc, S.myPeriod, S.myColor, Store.gamesVer, Store.data.games.length].join('|'); },
+  fkey() { const S = Store.S; return [S.exTc, S.exPer, S.myColor, Store.gamesVer, Store.data.games.length].join('|'); },
   games() {
     const S = Store.S;
-    return filteredGames().filter(g => (S.myColor === 'both' || g.my === S.myColor));
+    return filteredGames(false, S.exTc, S.exPer).filter(g => (S.myColor === 'both' || g.my === S.myColor));
   },
   async ensure(onProg) {
     const k = this.fkey(); if (k === this.key && this.map) return;
@@ -5496,7 +5497,7 @@ class ExplorerPanel {
     const head = `<h3>Opening explorer <span class="sp"></span>
       <select class="exdb small"><option value="lichess" ${S.explorerDb === 'lichess' ? 'selected' : ''}>Lichess players</option><option value="masters" ${S.explorerDb === 'masters' ? 'selected' : ''}>Masters</option><option value="mine" ${S.explorerDb === 'mine' ? 'selected' : ''}>My Chess.com games</option></select></h3>
       <div class="row small exmine" style="margin:-2px 0 8px;display:none">
-        <span class="small muted">Time &amp; time control: sidebar filter ·</span>
+        <select class="small ex-tc">${TC_OPTS}</select><select class="small ex-per">${PER_OPTS}</select>
         <select class="small ex-col"><option value="both">As White & Black</option><option value="w">As White</option><option value="b">As Black</option></select>
       </div>`;
     if (!this.el.innerHTML) this.el.innerHTML = head + '<div class="exbody"></div>';
@@ -5505,6 +5506,9 @@ class ExplorerPanel {
     const mineRow = $('.exmine', this.el); mineRow.style.display = S.explorerDb === 'mine' ? '' : 'none';
     $('.ex-col', this.el).value = S.myColor;
     $('.ex-col', this.el).onchange = e => { S.myColor = e.target.value; Store.save(); this.show(this.fen, this.inRep, this.info); };
+    // the explorer's own time control + period (Dec 24)
+    $('.ex-tc', this.el).value = S.exTc || 'all'; $('.ex-per', this.el).value = S.exPer || 'all';
+    $('.ex-tc', this.el).onchange = $('.ex-per', this.el).onchange = () => { S.exTc = $('.ex-tc', this.el).value; S.exPer = $('.ex-per', this.el).value; Store.save(); this.show(this.fen, this.inRep, this.info); };
     const body = $('.exbody', this.el);
     if (S.explorerDb === 'mine') {
       if (!Store.data.games.length) { body.innerHTML = `<div class="small muted">No Chess.com games loaded yet. <a href="#" class="go-games">Load them in My Games</a> (choose "All time" to get your whole history).</div>`; $('.go-games', body).onclick = e => { e.preventDefault(); switchView('games'); }; return; }
@@ -5830,8 +5834,8 @@ const pieceOf = san => san.startsWith('O-O') ? 'king' : (PIECE_NAME[san[0]] || '
 // Practice lists only show positions from the 200 most recent games-positions of the sidebar's time control
 // (games with a banned opponent left out). Positions you added yourself (no game) always count.
 function practiceScope(L) {
-  const G = new Map((Store.data.games || []).map(g => [g.id, g])); const tc = Store.S.myTc;
-  return L.filter(x => { if (!x.gid) return true; const g = G.get(x.gid); if (!g) return true; return (tc === 'all' || !tc || g.tc === tc) && !isBanned(g); })
+  const G = new Map((Store.data.games || []).map(g => [g.id, g])); const tc = Store.S.drTc, per = Store.S.drPer || 'all'; const cut = per === 'all' ? 0 : Date.now() - (+per) * 30.44 * 864e5; // the Drill's own filter (Dec 24)
+  return L.filter(x => { if (!x.gid) return true; const g = G.get(x.gid); if (!g) return true; return (tc === 'all' || !tc || g.tc === tc) && (g.end || 0) >= cut && !isBanned(g); })
     .sort((a, b) => (b.gend || b.added || 0) - (a.gend || a.added || 0)).slice(0, 200);
 }
 // Mistakes trainer (Dec 24): the mistake notebook and the endgame trainer are one list, filtered by phase
@@ -5957,6 +5961,7 @@ const Drill = {
         <div class="gm-tabs dr-tabs"><button data-dt="open">🎯 Openings</button><button data-dt="prac">🧩 Practice</button></div>
         <details id="dr-pick" open><summary><span class="small muted">Drilling:</span> <b id="dr-cur"></b><span class="dr-tog small muted"></span></summary><div id="dr-opts" class="dr-opts"></div></details>
         <div id="dr-popts" class="row" style="margin-top:8px;display:none"></div>
+        <div id="dr-gf" class="row" style="margin-top:6px;display:none;gap:6px;align-items:center"><span class="small muted">Games</span><select id="dr-gtc" class="small">${TC_OPTS}</select><select id="dr-gper" class="small">${PER_OPTS}</select></div>
         <div id="dr-oopts">
         <div class="row" style="margin-top:8px">
           <label class="small"><input type="radio" name="drm" value="learn"> Learn <span class="muted">(shows the move)</span></label>
@@ -6009,8 +6014,8 @@ const Drill = {
   // positions where you left your file in a Chess.com game you then lost
   gameDevs() {
     const sig = repSig();
-    const fk = Store.S.myTc + '|' + Store.S.myPeriod;
-    const fg = filteredGames();
+    const fk = Store.S.drTc + '|' + Store.S.drPer;
+    const fg = filteredGames(false, Store.S.drTc, Store.S.drPer);
     if (this._gd && this._gd.sig === sig && this._gd.fk === fk && this._gd.n === fg.length) return this._gd.map;
     const map = new Map();
     for (const g of fg) {
@@ -6065,6 +6070,9 @@ const Drill = {
     $$('.dr-tabs [data-dt]').forEach(b => b.classList.toggle('on', b.dataset.dt === tab));
     const O = (this.opts || []).filter(o => (o.grp || 'open') === tab), cur = O.find(o => o.v === this.sel);
     $('#dr-oopts').style.display = tab === 'open' ? '' : 'none'; this.renderPopts(tab);
+    // the Drill's own games filter — only for the drills built from your games (Dec 24)
+    { const gf = $('#dr-gf'); if (gf) { gf.style.display = ['games', 'notebook', 'prep'].includes(this.sel) ? '' : 'none'; $('#dr-gtc').value = Store.S.drTc || 'all'; $('#dr-gper').value = Store.S.drPer || 'all';
+      $('#dr-gtc').onchange = $('#dr-gper').onchange = () => { Store.S.drTc = $('#dr-gtc').value; Store.S.drPer = $('#dr-gper').value; Store.save(); this._gd = null; this.stop(); this.onShow(); }; } }
     $('#dr-cur').textContent = cur ? `${cur.ic} ${cur.t}` : (O.length ? 'nothing yet — pick below' : '— create a file in Repertoire first —');
     const box = o => `<button class="dr-opt${o.v === this.sel ? ' on' : ''}${o.f ? ' f' + o.f.color : ''}" data-sel="${esc(o.v)}" title="${esc(o.t)}"><span class="dr-ic">${o.ic}</span><span class="dr-t">${esc(o.t)}</span><span class="dr-d">${esc(o.d)}</span>${o.st ? segBar(o.st, false) : ''}</button>`;
     // single files (Dec 24): all White files, then all Black files, then the resting ones at the bottom
@@ -7474,16 +7482,17 @@ const Games = {
     const groups = new Map();
     for (const g of games) {
       const { base, fam } = openingGroup(g.opening); const k = g.my + '|' + base;
-      if (!groups.has(k)) groups.set(k, { my: g.my, name: base, n: 0, W: 0, D: 0, L: 0, vars: new Map() }); const x = groups.get(k); x.n++; x[g.res]++;
-      const v = x.vars.get(fam) || { name: fam, n: 0, W: 0, D: 0, L: 0 }; v.n++; v[g.res]++; x.vars.set(fam, v);
+      if (!groups.has(k)) groups.set(k, { my: g.my, name: base, n: 0, W: 0, D: 0, L: 0, vars: new Map(), g }); const x = groups.get(k); x.n++; x[g.res]++;
+      const v = x.vars.get(fam) || { name: fam, n: 0, W: 0, D: 0, L: 0, g }; v.n++; v[g.res]++; x.vars.set(fam, v);
     }
     const gs = [...groups.values()].sort((a, b) => b.n - a.n);
     this.open ||= new Set();
     if (!games.length) $('#gm-stats').innerHTML = 'No games loaded yet.';
     else {
       let h = '<div style="max-height:300px;overflow:auto"><table><tr><th>As</th><th>Opening</th><th>Games</th><th>W / D / L</th><th>Score</th></tr>';
-      const row = (x, k, sub, nvars) => { const sc = Math.round((x.W + x.D / 2) / x.n * 100);
-        return `<tr class="click ${sub ? 'subrow' : ''}" data-k="${esc(k)}"><td>${sub ? '' : `<span class="pill ${x.my}">${x.my === 'w' ? 'W' : 'B'}</span>`}</td><td>${sub ? '<span class="muted">↳ </span>' + esc(x.name) : `${nvars > 1 ? `<span class="tw" data-tw="${esc(k)}">${this.open.has(k) ? '▾' : '▸'}</span> ` : ''}<b>${esc(x.name)}</b>${nvars > 1 ? ` <span class="muted small">${nvars} variations</span>` : ''}`}</td><td>${x.n}</td>
+      const oa = this._oa = []; // games whose opening the 🔍 buttons open in Analysis
+      const row = (x, k, sub, nvars) => { const sc = Math.round((x.W + x.D / 2) / x.n * 100); const vb = x.g ? ` <button class="small" data-goa="${oa.push(x.g) - 1}" title="See this opening in Analysis">🔍</button>` : '';
+        return `<tr class="click ${sub ? 'subrow' : ''}" data-k="${esc(k)}"><td>${sub ? '' : `<span class="pill ${x.my}">${x.my === 'w' ? 'W' : 'B'}</span>`}</td><td>${sub ? '<span class="muted">↳ </span>' + esc(x.name) : `${nvars > 1 ? `<span class="tw" data-tw="${esc(k)}">${this.open.has(k) ? '▾' : '▸'}</span> ` : ''}<b>${esc(x.name)}</b>${nvars > 1 ? ` <span class="muted small">${nvars} variations</span>` : ''}`}${vb}</td><td>${x.n}</td>
           <td><div class="wdb" style="max-width:180px"><div class="w" style="width:${x.W / x.n * 100}%;background:var(--good)">${x.W}</div><div class="d" style="width:${x.D / x.n * 100}%">${x.D || ''}</div><div class="b" style="width:${x.L / x.n * 100}%;background:var(--blun);color:#111">${x.L || ''}</div></div></td><td style="color:${sc >= 55 ? 'var(--good)' : sc < 45 ? 'var(--blun)' : 'inherit'}">${sc}%</td></tr>`; };
       for (const x of gs.slice(0, 60)) {
         const k = 'O|' + x.my + '|' + x.name; h += row(x, k, false, x.vars.size);
@@ -7491,6 +7500,7 @@ const Games = {
       }
       $('#gm-stats').innerHTML = h + '</table></div>';
       $$('#gm-stats [data-tw]').forEach(t => t.onclick = e => { e.stopPropagation(); const k = t.dataset.tw; this.open.has(k) ? this.open.delete(k) : this.open.add(k); this.render(); });
+      $$('#gm-stats [data-goa]').forEach(b => b.onclick = e => { e.stopPropagation(); const g = this._oa[+b.dataset.goa]; let m = null; try { m = ecoOf(g)?.m; } catch (x) { } if (!m?.length) { try { m = fullGame(g).sans.slice(0, 12); } catch (x) { } } if (m?.length) openInAnalysis(m, g.my); });
       $$('#gm-stats tr.click').forEach(tr => tr.onclick = () => { this.filter = tr.dataset.k; this.render(); });
     }
     if (this.filter) { const [t, my, ...rest] = this.filter.split('|'); const nm = rest.join('|'); games = games.filter(g => g.my === my && (t === 'O' ? openingGroup(g.opening).base === nm : t === 'F' ? openingGroup(g.opening).fam === nm : g.opening === nm)); }
@@ -8298,6 +8308,10 @@ function openingLeaks(games) {
   }
   return [...G.values()].filter(x => x.n >= 3 && x.pts / x.n <= .4).map(x => ({ ...x, score: x.pts / x.n, line: movesText(x.sans).split(' ').slice(-6).join(' ') })).sort((a, b) => (b.n * (1 - b.score)) - (a.n * (1 - a.score)));
 }
+// open a line in Analysis (from Insights / My Games openings, Dec 24) — save it to a file from there with "+ Save line to a file"
+function openInAnalysis(sans, col) { try { Ana.loadPgn(movesText(sans), col || null); } catch (e) { toast('Could not open this line'); return; } switchView('ana'); Ana.nav('end'); }
+// the same game seen from the opponent's side (Insights peers); shares the parsed game and side-independent work via _src
+function flipGame(g) { return { ...g, id: g.id + '~', _src: g.id, my: g.my === 'w' ? 'b' : 'w', res: g.res === 'W' ? 'L' : g.res === 'L' ? 'W' : g.res }; }
 function movesText(sans) { return sans.map((s, i) => (i % 2 === 0 ? (i / 2 + 1) + '. ' : '') + s).join(' '); }
 // name a line from the openings Chess.com recorded for those games (shared part of the names, else the most common family)
 function lineOpening(ids) {
@@ -8768,13 +8782,13 @@ const Scout = {
 const CLS_KEYS = ['brilliant', 'great', 'book', 'best', 'excellent', 'good', 'inaccuracy', 'mistake', 'miss', 'blunder'];
 const _fullGames = new Map();
 function fullGame(g) {
-  let r = _fullGames.get(g.id); if (r) return r;
+  let r = _fullGames.get(g._src || g.id); if (r) return r; // _src: the same game seen from the other side (Insights peers)
   const body = g.pgn.replace(/^\s*\[[^\]]*\]\s*$/gm, ' ').replace(/\{[^}]*\}/g, ' ').replace(/\([^()]*\)/g, ' ').replace(/\$\d+/g, ' ');
   const toks = body.split(/\s+/).map(t => t.replace(/^\d+\.+/, '')).filter(t => t && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t));
   let start = START; const fm = g.pgn.match(/\[FEN "([^"]+)"\]/); if (fm) start = fm[1];
   const c = new Chess(start); const fens = [c.fen()], sans = [], ucis = [];
   for (const t of toks) { let m; try { m = c.move(t); } catch (e) { break; } if (!m) break; sans.push(m.san); ucis.push(m.from + m.to + (m.promotion || '')); fens.push(c.fen()); }
-  r = { fens, sans, ucis }; _fullGames.set(g.id, r); return r;
+  r = { fens, sans, ucis }; _fullGames.set(g._src || g.id, r); return r;
 }
 const clipCp = v => Math.max(-10000, Math.min(10000, Math.round(v))); // keeps mate scores (±9990) so missed mates can be told apart
 function gstat(g) {
@@ -8883,7 +8897,7 @@ function tacticMotif(fen, uci, mateAfter) {
 }
 // per-game results that need chess.js (tactic motifs, piece trades, tension) are cached — each game is only worked out once
 const _gx = new Map();
-function gmemo(g, st, k, fn) { const key = g.id + '|' + st.h + '|' + (st.v || 0) + '|' + k; if (_gx.has(key)) return _gx.get(key); const v = fn(); _gx.set(key, v); return v; }
+function gmemo(g, st, k, fn) { const key = (g._src || g.id) + '|' + st.h + '|' + (st.v || 0) + '|' + (/^ten/.test(k) ? '' : g.my) + '|' + k; /* Dec 24: the opponents' view (_src) shares the side-independent work */ if (_gx.has(key)) return _gx.get(key); const v = fn(); _gx.set(key, v); return v; }
 function insightStats(games) {
   const have = { w: new Set(), b: new Set() };
   for (const f of awake(Store.data.files)) for (const n of Object.values(f.tree.nodes)) have[f.color]?.add(fenKey(n.fen));
@@ -9107,7 +9121,8 @@ const Insights = {
     this._prepping = (async () => {
       if (!_ecoMap) await new Promise(r => warmEco(r));
       const L = this.needsPrep(); let k = 0; let t0 = performance.now();
-      for (const g of L) { const st = gstat(g); try { insightStats([g]); } catch (e) { } this._warm.add(g.id + '|' + st.h); k++;
+      // Dec 24: the opponents' side is warmed here too (sliced, in the background) — the style match used to do it all at once on screen
+      for (const g of L) { const st = gstat(g); try { insightStats([g]); insightStats([flipGame(g)]); } catch (e) { } this._warm.add(g.id + '|' + st.h); k++;
         if (performance.now() - t0 > 40) { onStep?.(k, L.length); await sleep(0); t0 = performance.now(); } }
     })().finally(() => { this._prepping = null; });
     return this._prepping;
@@ -9245,7 +9260,7 @@ const Insights = {
     B('ins-when').innerHTML = wt([sec('Time of day'), wrow('Morning <span class="muted">6–12</span>', when.tod.morning), wrow('Afternoon <span class="muted">12–5</span>', when.tod.afternoon), wrow('Evening <span class="muted">5–10</span>', when.tod.evening), wrow('Night <span class="muted">10–6</span>', when.tod.night),
       sec('Day of the week'), ...[1, 2, 3, 4, 5, 6, 0].filter(d => when.dow[d].pts.length).map(d => wrow(DN[d], when.dow[d])),
       sec('Session fatigue <span class="muted">(games under 45 min apart)</span>'), wrow('Games 1–3 of a session', when.sess.a), wrow('Games 4–5', when.sess.b), wrow('Game 6 and later', when.sess.c)]);
-    if (!recording) { $('#ins-sum').innerHTML = this.summary(R); $$('[data-leak]', $('#ins-sum')).forEach(b => b.onclick = e => { e.stopPropagation(); const x = this._leaks?.[+b.dataset.leak]; if (x) Builder.open({ moves: movesText(x.sans), color: x.color }); }); }
+    if (!recording) { $('#ins-sum').innerHTML = this.summary(R); $$('[data-leak]', $('#ins-sum')).forEach(b => b.onclick = e => { e.stopPropagation(); const x = this._leaks?.[+b.dataset.leak]; if (x) openInAnalysis(x.sans, x.color); }); }
   },
   // 🎯 Train: jump to the matching drill (nothing when no drill fits)
   trainBtn(code) { return code ? ` <button class="ins-train" data-train="${esc(code)}" title="Practice this">🎯 Train</button>` : ''; },
@@ -9312,7 +9327,8 @@ const Insights = {
     const line = (name, X, sub, key, col) => { const sc = X.pts / X.n * 100, a = avg(X.acc), pa = avg(X.pacc); const vs = Object.keys(X.v || {}).length;
       const fid = sc < 47 && X.m?.length ? fileWith(X.m, col) : null;
       const bb = fid ? `<button class="ins-bb" data-train="file:${fid}" title="Drill your file for ${esc(name)}">🎯</button>` : sc < 47 && X.m?.length && !haveLine(X.m, col) ? `<button class="ins-bb" data-ob="${bl.push({ m: X.m, col }) - 1}" title="Build a file for ${esc(name)} with the AI builder">🤖</button>` : '';
-      return `<tr class="${sub ? 'ins-opv' : vs > 1 ? 'ins-opu' : ''}" ${key && vs > 1 ? `data-op="${esc(key)}"` : ''}><td>${sub ? '' : vs > 1 ? `<span class="ins-car">${open.has(key) ? '▾' : '▸'}</span>` : '<span class="ins-car"></span>'}${esc(name)}${!sub && vs > 1 ? ` <span class="muted">${vs} variations</span>` : ''}</td><td>${X.n}</td><td class="${scoreCls(sc)}">${bb}${Math.round(sc)}%</td><td class="${a != null && pa != null ? (a - pa >= 2 ? 'ins-good' : pa - a >= 2 ? 'ins-bad' : '') : ''}">${pct(a)}</td><td class="muted">${pct(pa)}</td></tr>`; };
+      const va = X.m?.length ? ` <button class="ins-bb" data-oa="${bl.push({ m: X.m, col }) - 1}" title="See this opening in Analysis">🔍</button>` : '';
+      return `<tr class="${sub ? 'ins-opv' : vs > 1 ? 'ins-opu' : ''}" ${key && vs > 1 ? `data-op="${esc(key)}"` : ''}><td>${sub ? '' : vs > 1 ? `<span class="ins-car">${open.has(key) ? '▾' : '▸'}</span>` : '<span class="ins-car"></span>'}${esc(name)}${va}${!sub && vs > 1 ? ` <span class="muted">${vs} variations</span>` : ''}</td><td>${X.n}</td><td class="${scoreCls(sc)}">${bb}${Math.round(sc)}%</td><td class="${a != null && pa != null ? (a - pa >= 2 ? 'ins-good' : pa - a >= 2 ? 'ins-bad' : '') : ''}">${pct(a)}</td><td class="muted">${pct(pa)}</td></tr>`; };
     let h = '';
     for (const col of ['w', 'b']) {
       const U = Object.entries(R.ops[col]).sort((a, b) => b[1].n - a[1].n); if (!U.length) continue;
@@ -9324,7 +9340,8 @@ const Insights = {
       h += '</table>' + (U.length > 8 ? `<button class="small" data-opall="${col}" style="margin:-2px 0 8px">${all[col] ? 'Show fewer' : `Show all ${U.length}`}</button>` : '');
     }
     el.innerHTML = (h || '<div class="small muted">No games from the starting position.</div>') + '<div class="small muted">Named from the moves played. Click an opening to see its variations; 🤖 builds a file for an opening you score under 47% in. Accuracy only counts reviewed games.</div>';
-    $$('[data-op]', el).forEach(r => r.onclick = e => { if (e.target.closest('[data-train],[data-ob]')) return; const k = r.dataset.op; open.has(k) ? open.delete(k) : open.add(k); this.renderOps(R); });
+    $$('[data-oa]', el).forEach(b => b.onclick = e => { e.stopPropagation(); const x = bl[+b.dataset.oa]; openInAnalysis(x.m, x.col); });
+    $$('[data-op]', el).forEach(r => r.onclick = e => { if (e.target.closest('[data-train],[data-ob],[data-oa]')) return; const k = r.dataset.op; open.has(k) ? open.delete(k) : open.add(k); this.renderOps(R); });
     $$('[data-opall]', el).forEach(b => b.onclick = () => { all[b.dataset.opall] = !all[b.dataset.opall]; this.renderOps(R); });
     $$('[data-ob]', el).forEach(b => b.onclick = e => { e.stopPropagation(); const x = bl[+b.dataset.ob]; Builder.open({ moves: movesText(x.m), color: x.col }); });
   },
@@ -9353,7 +9370,7 @@ const Insights = {
   peerStats(games) {
     const key = games.map(g => g.id).join(',') + '|' + Object.keys(Store.data.gstats || {}).length;
     if (this._peerKey === key) return this._peerR;
-    const flip = games.map(g => ({ ...g, id: g.id + '~', _src: g.id, my: g.my === 'w' ? 'b' : 'w', res: g.res === 'W' ? 'L' : g.res === 'L' ? 'W' : g.res }));
+    const flip = games.map(flipGame);
     this._peerKey = key; return this._peerR = insightStats(flip);
   },
   openingDist(games) {
@@ -9424,7 +9441,7 @@ const Insights = {
     const oa = avg(me.gameAcc), pa = avg(pe.gameAcc);
     const head = oa != null ? `<div style="margin-bottom:4px">Your accuracy: <b style="font-size:16px">${Math.round(oa)}%</b> <span class="muted">vs peers ${pa != null ? Math.round(pa) + '%' : '—'} · ${meta.reviewed} games</span></div>` : '';
     // Dec 24 opening leak: the same spot right after your file ends, where you keep losing
-    { const L = this._leaks = openingLeaks(this.pool()); L.slice(0, 2).forEach((x, k) => bad.unshift(`<b>Opening leak:</b> after <span class="mono">${esc(x.line)}</span> your ${x.color === 'w' ? 'White' : 'Black'} file stops — you scored <b>${Math.round(x.score * 100)}%</b> in ${x.n} games from here. <button class="small" data-leak="${k}">➕ Add a line here</button>`)); }
+    { const L = this._leaks = openingLeaks(this.pool()); L.slice(0, 2).forEach((x, k) => bad.unshift(`<b>Opening leak:</b> after <span class="mono">${esc(x.line)}</span> your ${x.color === 'w' ? 'White' : 'Black'} file stops — you scored <b>${Math.round(x.score * 100)}%</b> in ${x.n} games from here. <button class="small" data-leak="${k}">📊 Open in Analysis</button>`)); }
     return head + `<div class="ins-sumg">${good.length ? `<div><b style="color:var(--good)">💪 Strengths</b><ul>${good.map(x => `<li>${x}</li>`).join('')}</ul></div>` : ''}${bad.length ? `<div><b style="color:var(--blun)">🎯 Work on</b><ul>${bad.map(x => `<li>${x}</li>`).join('')}</ul></div>` : ''}${!good.length && !bad.length ? '<div class="small muted">Nothing stands out yet — review more games.</div>' : ''}</div>`;
   },
 };
