@@ -263,7 +263,9 @@ details summary{cursor:pointer;color:var(--muted)}
 .dr-opt.on{border-color:var(--accent);background:#25324a;box-shadow:0 0 0 1px var(--accent) inset}
 .dr-opt.fw{border-left:3px solid #e6e6e6}.dr-opt.fb{border-left:3px solid #0b0d10}
 .dr-ic{font-size:16px;line-height:1}
-.dr-t{font-weight:600;font-size:13px;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dr-t{font-weight:600;font-size:13px;width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;line-height:1.25}
+.nbph{display:inline-flex;flex-wrap:wrap;gap:4px}.nbph button.on{background:var(--accent,#6aa9ff);color:#0d1117;border-color:transparent}
+#dr-popts{flex-wrap:wrap;gap:6px;align-items:center}
 .dr-d{font-size:11px;color:var(--muted)}
 .dr-opt .seg{width:100%;margin-top:auto;height:4px}
 .dr-from{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
@@ -432,7 +434,7 @@ button.tab-load::after{content:'';display:inline-block;width:10px;height:10px;ma
   </nav>
   <div class="sp"></div>
   <div class="hdr-foot">
-    <div class="game-filter">
+    <div class="game-filter" style="display:none">
       <label>🎛 My games</label>
       <select id="gf-tc" title="Time control — applies to My Games, Home, the explorer and drills">
         <option value="all">All time controls</option>

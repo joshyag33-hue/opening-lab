@@ -1861,7 +1861,7 @@ const Drill = {
       opts.push({ grp: 'open', v: 'daily', ic: '📅', t: 'Daily review', d: `up to ${this.dailyCap} today · ${due} due` });
       { let more = Harvest.slice(harvestEndgames); if (GameMoves.ready()) more = Harvest.slice(harvestPrep) || more; if (more) Harvest.run(() => { if (Cur === 'drill' && !this.active && !Practice.mode) this.onShow(); }); }
       if (false) { const eg = endgameList(); opts.push({ grp: 'prac', v: 'endgame', ic: '♟', t: 'Endgame trainer', d: eg.length ? `${eg.filter(x => x.due <= Date.now()).length} due of ${eg.length} position${eg.length === 1 ? '' : 's'} from your games` : 'review your games to fill this' }); }
-      const nbAll = Notebook.active().length; opts.push({ grp: 'prac', v: 'notebook', ic: '📓', t: 'Mistakes (incl. endgames)', d: `${Notebook.due().length} due of ${nbAll} position${nbAll === 1 ? '' : 's'}` });
+      const nbAll = Notebook.active().length; opts.push({ grp: 'prac', v: 'notebook', ic: '📓', t: 'Mistakes', d: `${Notebook.due().length} due of ${nbAll} position${nbAll === 1 ? '' : 's'} · incl. endgames` });
       if (Store.data.games.length && !GameMoves.ready()) { opts.push({ grp: 'open', v: 'games', ic: '📉', t: 'Left prep in lost games', d: 'checking your games…' }); GameMoves.warm().then(() => { if (Cur === 'drill' && !this.active && GameMoves.ready()) this.onShow(); }); }
       else if (Store.data.games.length) { const gd = this.gameDevs(); const ng = new Set([...gd.values()].flatMap(d => d.games.map(x => x.id))).size; opts.push({ grp: 'open', v: 'games', ic: '📉', t: 'Left prep in lost games', d: `${gd.size} position${gd.size === 1 ? '' : 's'} · ${ng} game${ng === 1 ? '' : 's'}` }); }
       if (Scout.data) opts.push({ grp: 'open', v: 'scout', ic: '🔍', t: 'vs ' + Scout.data.user, d: `${Scout.lineCount()} of your lines they reach` });
@@ -1899,7 +1899,7 @@ const Drill = {
     const el = $('#dr-popts'); const s = this.sel;
     if (tab === 'prac' && s === 'notebook') {
       el.style.display = ''; const ph = Store.S.nbPhase || 'all';
-      el.innerHTML = `<span class="small muted">Phase</span> <span class="seg">${[['all', 'All'], ['open', 'Opening'], ['mid', 'Middlegame'], ['end', 'Endgame']].map(([v, t]) => `<button class="small${ph === v ? ' on' : ''}" data-nbph="${v}">${t}</button>`).join('')}</span>`;
+      el.innerHTML = `<span class="small muted">Phase</span> <span class="nbph">${[['all', 'All'], ['open', 'Opening'], ['mid', 'Middlegame'], ['end', 'Endgame']].map(([v, t]) => `<button class="small${ph === v ? ' on' : ''}" data-nbph="${v}">${t}</button>`).join('')}</span>`;
       $$('[data-nbph]', el).forEach(b => b.onclick = () => { Store.S.nbPhase = b.dataset.nbph; Store.save(); this.renderPopts(tab); if (this.active && this.sel === 'notebook') this.nextNb(); });
       return;
     }
@@ -3083,10 +3083,12 @@ const Games = {
         <div class="row gm-filt"><select id="gm-fc"><option value="">White &amp; Black</option><option value="w">As White</option><option value="b">As Black</option></select>
           <select id="gm-fr"><option value="">Any result</option><option value="W">Wins</option><option value="D">Draws</option><option value="L">Losses</option></select>
           <input type="text" id="gm-q" placeholder="Opponent…" style="width:140px"><input type="text" id="gm-fo" placeholder="Opening…" style="width:150px">
-          <span class="small muted">from</span><input type="date" id="gm-fd1"><span class="small muted">to</span><input type="date" id="gm-fd2"><button class="small" id="gm-freset">Reset</button></div>
+          <select id="gm-tc" title="Also used by the Openings tree, Weak spots and the drill from your games"><option value="all">All time controls</option><option value="bullet">Bullet</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option><option value="daily">Daily</option><option value="classical">Classical</option></select>
+          <select id="gm-per" title="Also used by the Openings tree, Weak spots and the drill from your games"><option value="all">All time</option><option value="1">Last month</option><option value="3">Last 3 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option><option value="24">Last 2 years</option></select>
+          <button class="small" id="gm-freset">Reset</button></div>
         <div class="small muted" id="gm-st" style="margin-top:4px"></div>
       </div>
-      <div class="card"><h3>Games <span class="sp"></span><span class="small muted">time &amp; time control — sidebar filter</span><button class="small" id="gm-clr" style="display:none">Clear filter</button></h3><div id="gm-qres" class="small muted" style="margin-bottom:4px"></div><div id="gm-list"></div></div>
+      <div class="card"><h3>Games <span class="sp"></span><button class="small" id="gm-clr" style="display:none">Clear filter</button></h3><div id="gm-qres" class="small muted" style="margin-bottom:4px"></div><div id="gm-list"></div></div>
       </div>
       <div class="gm-pane" id="gm-p-tree">
         <div class="card" id="gm-cov"><h3>🗺 Repertoire coverage <span class="sp"></span><span class="cov-tg" id="gm-covc"><button class="small" data-c="w">White</button><button class="small" data-c="b">Black</button></span></h3><div id="gm-covt" class="small muted">No games loaded.</div></div>
@@ -3101,8 +3103,11 @@ const Games = {
     </div>`;
     // Dec 24: games download by themselves from the Chess.com username in Settings — this card only filters them
     const GF = Store.S.gmF ||= {}; const fset = (id, k) => { const el = $(id); el.value = GF[k] || ''; el.oninput = () => { GF[k] = el.value; Store.save(); this.render(); }; };
-    fset('#gm-fc', 'c'); fset('#gm-fr', 'r'); fset('#gm-fo', 'o'); fset('#gm-fd1', 'd1'); fset('#gm-fd2', 'd2');
-    $('#gm-freset').onclick = () => { Store.S.gmF = {}; $('#gm-q').value = ''; ['#gm-fc', '#gm-fr', '#gm-fo', '#gm-fd1', '#gm-fd2'].forEach(x => $(x).value = ''); Store.save(); this.render(); };
+    fset('#gm-fc', 'c'); fset('#gm-fr', 'r'); fset('#gm-fo', 'o');
+    // time control + period: My Games' own filter (moved out of the sidebar, Dec 24) — still the one the Openings tree, Weak spots and game drills use
+    $('#gm-tc').value = Store.S.myTc || 'all'; $('#gm-per').value = Store.S.myPeriod || 'all';
+    $('#gm-tc').onchange = $('#gm-per').onchange = () => { Store.S.myTc = $('#gm-tc').value; Store.S.myPeriod = $('#gm-per').value; Store.save(); Drill._gd = null; this.render(); };
+    $('#gm-freset').onclick = () => { Store.S.gmF = {}; Store.S.myTc = 'all'; Store.S.myPeriod = 'all'; $('#gm-q').value = ''; ['#gm-fc', '#gm-fr', '#gm-fo'].forEach(x => $(x).value = ''); $('#gm-tc').value = $('#gm-per').value = 'all'; Store.save(); Drill._gd = null; this.render(); };
     $('#gm-fetch').onclick = () => { if (!Store.S.chesscomUser) { toast('Add your Chess.com username in ⚙ Settings first'); return; } syncGames({ force: true }); };
     $('#gm-who').textContent = Store.S.chesscomUser ? `Chess.com: ${Store.S.chesscomUser} — loads by itself` : 'Add your Chess.com username in ⚙ Settings';
     $('#gm-paste').onclick = () => this.paste();
@@ -3275,7 +3280,7 @@ const Games = {
     const q = ($('#gm-q')?.value || '').trim().toLowerCase();
     let games = filteredGames(true);
     if (q) games = games.filter(g => (this.oppName(g) || '').toLowerCase().includes(q));
-    { const F = Store.S.gmF || {}; const o = (F.o || '').trim().toLowerCase(), d1 = Date.parse(F.d1 || ''), d2 = Date.parse(F.d2 || '');
+    { const F = Store.S.gmF || {}; const o = (F.o || '').trim().toLowerCase(), d1 = NaN, d2 = NaN;
       if (F.c) games = games.filter(g => g.my === F.c); if (F.r) games = games.filter(g => g.res === F.r);
       if (o) games = games.filter(g => (g.opening || '').toLowerCase().includes(o));
       if (!isNaN(d1)) games = games.filter(g => g.end >= d1); if (!isNaN(d2)) games = games.filter(g => g.end < d2 + DAY); }

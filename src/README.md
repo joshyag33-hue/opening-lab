@@ -205,3 +205,4 @@ Data: 80 games with Chess.com labels and accuracy from public events with club p
 - **Analysis:** captured pieces above/below the board with +N material; standard opening name when the game isn't in your files; 📋 Copy PGN in Analysis, My Games, Saved games and Play vs AI.
 - **Drill:** single files listed White, then Black, then 💤 resting at the bottom. **Puzzles/endgames:** eval bar follows the position on the board. **Settings:** Connect Lichess hidden until it works.
 - **Insights:** "Opening leak" — spots right after your file ends where you scored ≤ 40% in 3+ games, with a button to build a line there; style-match openings wording fixed.
+- My Games has its own time-control and period filter in the Find games card (moved out of the sidebar; still used by the Openings tree, Weak spots and game drills); Practice tiles wrap their titles; Mistakes phase buttons no longer cropped.
