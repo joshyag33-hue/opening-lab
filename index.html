@@ -4670,14 +4670,17 @@ const RevPool = {
     const out = new Array(fens.length); let next = 0, done = 0;
     const order = fens.map((f, i) => i).filter(i => { const t = terminalEval(fens[i]); if (t) { out[i] = { best: null, line: t, lines: [t] }; done++; return false; } return true; });
     onDone(done);
-    const worker = async E => {
+    // Dec 26: an engine that stops answering (30 s on one position) is restarted; that position is left out
+    const worker = async (E, slot) => {
       while (next < order.length && !stop()) {
         const i = order[next++];
-        const r = await E.queue(fens[i], o); if (!r) continue;
+        const r = await Promise.race([E.queue(fens[i], o), sleep(30000).then(() => 'T')]);
+        if (r === 'T') { try { E.w?.postMessage('stop'); } catch (e) { } if (E !== ENG.eval) { try { E.w?.terminate(); } catch (e) { } E = this.list[slot] = new Engine(); } continue; }
+        if (!r) continue;
         out[i] = { best: r.best, line: r.lines[0], lines: r.lines }; onDone(++done);
       }
     };
-    await Promise.all(this.engines.map(worker));
+    await Promise.all(this.engines.map((E, k) => worker(E, k)));
     return out;
   },
 };
@@ -6948,7 +6951,7 @@ const Ana = {
     let depth = 18, scope = 999;
     if (!opts.auto) {
       const choice = await modal('📊 Game Review', `<p class="small">Like Chess.com's Game Review: Stockfish 18 checks every move, rates it (Brilliant, Great, Book, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder), and works out each player's accuracy.</p>
-        <label>Depth</label><select id="rv-d"><option value="14">Quick — depth 14</option><option value="18" selected>Standard — depth 18</option><option value="22">Deep — depth 22 (slower)</option></select>
+        <label>Depth</label><select id="rv-d"><option value="18">Quick — depth 18</option><option value="20" selected>Standard — depth 20</option><option value="22">Deep — depth 22</option><option value="24">Deepest — depth 24 (slow)</option></select>
         <label>How much?</label><select id="rv-n"><option value="999" selected>Whole game</option><option value="40">First 20 moves</option><option value="24">Opening only (first 12 moves)</option></select>`,
         [{ label: 'Cancel', value: null }, { label: 'Start review', cls: 'primary', onClick: box => { box._v = { d: +$('#rv-d', box).value, n: +$('#rv-n', box).value }; }, value: 'ok' }]);
       if (choice !== 'ok') return;
@@ -9056,7 +9059,7 @@ const Insights = {
         </div>
         <div class="row small" id="ins-q" style="margin-top:4px"></div></div>
       <div class="gm-tabs" id="ins-tabs">${TABS.map(([k, t]) => `<button data-it="${k}">${t}</button>`).join('')}</div>
-      <div class="ins-pane" data-ip="ov"><div class="card"><div id="ins-wdl"></div><div id="ins-sum" style="margin-top:8px"></div><div id="ins-chg"></div></div></div>
+      <div class="ins-pane" data-ip="ov"><div class="card"><div id="ins-wdl"></div><div id="ins-rating" style="margin-top:8px"></div><div id="ins-sum" style="margin-top:8px"></div><div id="ins-chg"></div></div></div>
       <div class="ins-pane split" data-ip="acc">${card('ins-acc', '🎯 Accuracy')}<div class="ins-col2">${card('ins-mq', '♟ Move quality')}${card('ins-tac', '🗡 Tactics')}</div></div>
       <div class="ins-pane" data-ip="tac">${card('ins-bril', '✨ Brilliants')}</div>
       <div class="ins-pane" data-ip="op">${card('ins-op', '📖 Openings', '<button class="small" id="ins-gdrill" title="Drill the positions where your games left your files">🎯 Drill where I left prep</button>')}</div>
@@ -9079,7 +9082,9 @@ const Insights = {
   tab(t, quiet) { Store.S.insTab = t; $$('[data-it]').forEach(b => b.classList.toggle('on', b.dataset.it === t)); $$('.ins-pane').forEach(p => p.style.display = p.dataset.ip === t ? '' : 'none'); if (!quiet) Store.save(); },
   // the background review runs on any page except where you need the engine at full speed
   bgOk() { return !['ana', 'play'].includes(Cur) && !(Cur === 'drill' && (Practice.running() || Drill.active)); },
-  tick() { if (!this.running && Store.S.insAuto !== false && Store.data.games.length && this.bgOk() && this.pool().some(g => !gstat(g))) this.run(); },
+  tick() { if (!this.running && Store.S.insAuto !== false && Store.data.games.length && this.bgOk() && this.pool().some(g => !this.done(g))) this.run(); },
+  // reviewed — or left out after 2 failed tries (Dec 26: one unreviewable game used to keep the count at 47 of 48 forever)
+  done(g) { return !!gstat(g) || (Store.data.revFail?.[g.id] || 0) >= 2; },
   // rated games (unknown = older fetches count until refetched) of the sidebar's time control
   base() { const tc = Store.S.insTc || 'all'; return Store.data.games.filter(g => g.rated !== false && !isBanned(g) && (tc === 'all' || !tc || g.tc === tc)); },
   // Insights' own time range: 7 / 30 / 90 / 365 days, all, or custom dates
@@ -9091,7 +9096,7 @@ const Insights = {
   onShow() { this.render(); if (Store.S.insAuto !== false) this.run(); },
   onHide() { }, // keeps reviewing in the background
   async run() {
-    if (this.running) return; const todo = [...this.pool(), ...this.prevGames()].filter(g => !gstat(g)); if (!todo.length) { this.renderQ(); return; }
+    if (this.running) return; const todo = [...this.pool(), ...this.prevGames()].filter(g => !this.done(g)); if (!todo.length) { this.renderQ(); return; }
     this.running = true; engines(); this.renderQ(); let k = 0;
     for (const g of todo) {
       while (this.running && Date.now() - UIBusy.last < 2500 && !this.visible()) await sleep(400); // step aside while you're clicking around
@@ -9099,13 +9104,14 @@ const Insights = {
       this.cur = g; this.renderQ();
       let st = null; try { st = await reviewForStats(g, this.depth, () => !this.running || !this.bgOk()); } catch (e) { console.warn(e); }
       if (st) { (Store.data.gstats ||= {})[g.id] = st; Store.saveSoon(); if (++k % 3 === 0 && this.visible()) this.render(); else this.renderQ(); }
+      else if (this.running && this.bgOk()) { const F = (Store.data.revFail ||= {}); F[g.id] = (F[g.id] || 0) + 1; Store.saveSoon(); } // a real failure, not a pause
     }
     this.running = false; this.cur = null; Store.save(); Harvest.run(); if (this.visible()) this.render(); else this.renderQ();
   },
   renderQ() {
     const el = $('#ins-q'); if (!el) return;
     if (!Store.data.games.length) { el.innerHTML = '<span class="muted">Load your games in <b>My Games</b> first.</span>'; return; }
-    const P = this.pool(); const done = P.filter(g => gstat(g)).length;
+    const P = this.pool(); const done = P.filter(g => this.done(g)).length;
     el.innerHTML = `<span><b>${done}</b> of ${P.length} games reviewed</span>
       ${done < P.length ? (this.running ? `<span class="muted"><span class="spin"></span> reviewing${this.cur ? ' vs ' + esc(Games.oppName(this.cur)) : ''}… (keeps going on other pages; pauses on Analyze, Play and puzzles)</span><button class="small" id="ins-pause">⏸ Pause</button>` : `<button class="small primary" id="ins-go">▶ Review the rest</button>`) : '<span style="color:var(--good)">✓ all reviewed</span>'}
       ${done < P.length ? `<div class="prog" style="flex:1 1 100%;margin-top:4px"><div style="width:${Math.round(done / Math.max(1, P.length) * 100)}%"></div></div>` : ''}`;
@@ -9145,7 +9151,7 @@ const Insights = {
     const Rp = insightStats(this.prevGames()); const cmpOk = R.meta.reviewed >= 5 && Rp.meta.reviewed >= 5;
     this._prev = null; this._rec = {}; this.paint(Rp, true);           // pass 1: record last period's numbers (nothing shown)
     this._prev = cmpOk ? this._rec : null; this._chg = []; this.paint(R, false); // pass 2: draw this period with arrows
-    this.renderChanges(cmpOk); this.renderWDL(all, this.prevGames()); this.renderBril(R);
+    this.renderChanges(cmpOk); this.renderWDL(all, this.prevGames()); this.renderRating(all); this.renderBril(R);
     if (!this._tw) { this._tw = true; $('#v-ins').addEventListener('click', e => { const b = e.target.closest('[data-train]'); if (b) { e.stopPropagation(); this.train(b.dataset.train); } }); }
   },
   paint(R, recording) {
@@ -9273,6 +9279,25 @@ const Insights = {
   },
   // two columns, each card goes into whichever column is shorter (order kept)
   // three W/D/L donuts: overall, as White, as Black (rated games of the picked period)
+  // rating over the picked period, one line per time control (Dec 26)
+  renderRating(games) {
+    const el = $('#ins-rating'); if (!el) return;
+    const C = { bullet: '#f0a050', blitz: '#f0c050', rapid: '#6ad08a', daily: '#6aa9ff', classical: '#c08cff', other: '#9aa3b5' };
+    const by = {}; for (const g of games) { const r = +(g.my === 'w' ? g.wr : g.br); if (!r || !g.end) continue; (by[g.tc || 'other'] ||= []).push([g.end, r]); }
+    const lines = Object.entries(by).filter(([, L]) => L.length >= 2).map(([k, L]) => [k, L.sort((a, b) => a[0] - b[0])]);
+    if (!lines.length) { el.innerHTML = ''; return; }
+    const all = lines.flatMap(([, L]) => L); const t0 = Math.min(...all.map(x => x[0])), t1 = Math.max(...all.map(x => x[0])); const lo = Math.min(...all.map(x => x[1])) - 15, hi = Math.max(...all.map(x => x[1])) + 15;
+    const W = 600, H = 120, X = t => (t1 === t0 ? W / 2 : (t - t0) / (t1 - t0) * W), Y = r => H - (r - lo) / (hi - lo) * H;
+    const fmtD = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const legend = lines.map(([k, L]) => { const a = L[0][1], b = L[L.length - 1][1]; return `<span style="color:${C[k] || C.other}">━ ${k[0].toUpperCase() + k.slice(1)} ${b}</span> <span class="muted">(${b - a >= 0 ? '+' : ''}${b - a})</span>`; }).join(' &nbsp; ');
+    el.innerHTML = `<div class="small" style="margin-bottom:2px"><b>📈 Rating</b> &nbsp;${legend}</div>
+      <svg viewBox="0 -4 ${W} ${H + 18}" style="width:100%;height:auto;display:block">
+        <line x1="0" y1="${Y(hi - 15).toFixed(1)}" x2="${W}" y2="${Y(hi - 15).toFixed(1)}" stroke="#2a3140" stroke-dasharray="3 4"/><text x="2" y="${(Y(hi - 15) - 3).toFixed(1)}" fill="#7d8596" font-size="10">${hi - 15}</text>
+        <line x1="0" y1="${Y(lo + 15).toFixed(1)}" x2="${W}" y2="${Y(lo + 15).toFixed(1)}" stroke="#2a3140" stroke-dasharray="3 4"/><text x="2" y="${(Y(lo + 15) - 3).toFixed(1)}" fill="#7d8596" font-size="10">${lo + 15}</text>
+        ${lines.map(([k, L]) => `<polyline fill="none" stroke="${C[k] || C.other}" stroke-width="2" points="${L.map(([t, r]) => `${X(t).toFixed(1)},${Y(r).toFixed(1)}`).join(' ')}"/>`).join('')}
+        <text x="0" y="${H + 13}" fill="#7d8596" font-size="10">${fmtD(t0)}</text><text x="${W}" y="${H + 13}" fill="#7d8596" font-size="10" text-anchor="end">${fmtD(t1)}</text>
+      </svg>`;
+  },
   renderWDL(games, prev) {
     const el = $('#ins-wdl'); if (!el) return;
     const res = g => { if (g.res === 'W') return 'w'; if (g.res === 'L') return 'l'; if (g.res === 'D') return 'd'; const r = g.result; if (r === '1/2-1/2') return 'd'; if (r === '1-0') return g.my === 'w' ? 'w' : 'l'; if (r === '0-1') return g.my === 'b' ? 'w' : 'l'; return g.res || null; };
@@ -9465,14 +9490,15 @@ const BanCheck = {
   busy: false,
   async run() {
     if (this.busy || !navigator.onLine) return; this.busy = true; const O = (Store.data.oppSt ||= {}); const now = Date.now(); let k = 0, newBan = 0;
+    if (!Store.S.banV2) { for (const n in O) if (O[n].s === 'b') O[n].re = 1; Store.S.banV2 = 1; Store.save(); } // re-check everyone once under the fair-play-only rule
     try {
       const recent = now - 30 * DAY; const names = new Map();
       for (const g of Store.data.games || []) { if (/lichess/.test(g.url || '')) continue; const n = ((g.my === 'w' ? g.black : g.white) || '').toLowerCase(); if (!n) continue; names.set(n, Math.max(names.get(n) || 0, g.end || 0)); }
-      const todo = [...names].filter(([n, end]) => { const o = O[n]; if (!o) return true; if (o.s === 'b') return false; return end >= recent && now - o.t > 7 * DAY; }).sort((a, b) => b[1] - a[1]).slice(0, 150);
+      const todo = [...names].filter(([n, end]) => { const o = O[n]; if (!o) return true; if (o.re) return true; if (o.s === 'b') return false; return end >= recent && now - o.t > 7 * DAY; }).sort((a, b) => ((O[b[0]]?.re ? 1 : 0) - (O[a[0]]?.re ? 1 : 0)) || b[1] - a[1]).slice(0, 150);
       for (const [n] of todo) {
         let r; try { r = await fetch('https://api.chess.com/pub/player/' + encodeURIComponent(n)); } catch (e) { break; }
         if (r.status === 429) break;
-        if (r.ok) { const j = await r.json().catch(() => null); const st = String(j?.status || ''); const b = /fair_play|abuse/.test(st); if (b && O[n]?.s !== 'b') newBan++; O[n] = { s: b ? 'b' : 'ok', t: now }; }
+        if (r.ok) { const j = await r.json().catch(() => null); const st = String(j?.status || ''); const b = /fair_play/.test(st); /* Dec 26: only cheating closures; "closed:abuse" (behaviour) and voluntary closures keep their games */ if (b && O[n]?.s !== 'b') newBan++; O[n] = { s: b ? 'b' : 'ok', t: now }; }
         else if (r.status === 404 || r.status === 410) O[n] = { s: 'ok', t: now };
         if (++k % 20 === 0) Store.saveSoon(); await new Promise(z => setTimeout(z, 120));
       }
