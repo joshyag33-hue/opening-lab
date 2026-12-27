@@ -1,0 +1,4 @@
+# Only publish when the website file (index.html) changes.
+# Uploads that only touch src/ (the code and README) are skipped, so they use no Netlify credits.
+[build]
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- index.html"
